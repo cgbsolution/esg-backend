@@ -36,13 +36,14 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
-from app.models._base import IdMixin, TimestampMixin
+from app.models._base import IdMixin, TenantScoped, TimestampMixin
 
 # ── vocabularies ────────────────────────────────────────────────────────────
 PERIOD_OPEN, PERIOD_IN_REVIEW, PERIOD_LOCKED, PERIOD_RESTATED = "OPEN", "IN_REVIEW", "LOCKED", "RESTATED"
 PERIOD_STATUSES = (PERIOD_OPEN, PERIOD_IN_REVIEW, PERIOD_LOCKED, PERIOD_RESTATED)
 
 SOURCE_TYPES = ("METER", "BILL", "MANUAL", "IMPORT", "API", "MODULE")
+ORIGINS = ("manual", "ocr", "connector", "supplier_portal", "higg_import", "hrms", "safeops360", "legacy_import")
 
 REC_SUBMITTED, REC_RETURNED, REC_APPROVED, REC_SUPERSEDED = "SUBMITTED", "RETURNED", "APPROVED", "SUPERSEDED"
 
@@ -61,7 +62,7 @@ def _ts():
 
 
 # ── tenant / site setup ─────────────────────────────────────────────────────
-class EsgTenantSetting(Base, IdMixin, TimestampMixin):
+class EsgTenantSetting(TenantScoped, Base, IdMixin, TimestampMixin):
     """One row per ESG partition (one company)."""
 
     __tablename__ = "EsgTenantSetting"
@@ -74,9 +75,14 @@ class EsgTenantSetting(Base, IdMixin, TimestampMixin):
     reportingCurrency: Mapped[str] = mapped_column(String, nullable=False, default="INR")
     xbrlTaxonomyVersion: Mapped[str | None] = mapped_column(String)
     settingsJson: Mapped[dict | None] = mapped_column(JSON)
+    shortName: Mapped[str | None] = mapped_column(String)
+    logoUrl: Mapped[str | None] = mapped_column(String)
+    fyStartMonth: Mapped[int] = mapped_column(Integer, nullable=False, default=4, server_default="4")
+    displayJson: Mapped[dict | None] = mapped_column(JSON)  # overrides of formatting.DISPLAY_DEFAULTS
+    xbrlEntryPoint: Mapped[str | None] = mapped_column(String)
 
 
-class EsgSiteProfile(Base, IdMixin, TimestampMixin):
+class EsgSiteProfile(TenantScoped, Base, IdMixin, TimestampMixin):
     """ESG attributes of a Plant (site). The Plant row stays the identity."""
 
     __tablename__ = "EsgSiteProfile"
@@ -106,7 +112,7 @@ class EsgUserSite(Base, IdMixin):
 
 
 # ── periods ─────────────────────────────────────────────────────────────────
-class EsgReportingPeriod(Base, IdMixin, TimestampMixin):
+class EsgReportingPeriod(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "EsgReportingPeriod"
     __table_args__ = (UniqueConstraint("partition", "periodMonth", name="uq_esg_period_month"),)
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
@@ -141,7 +147,7 @@ class EsgMetricDefinition(Base, IdMixin, TimestampMixin):
     sortOrder: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
-class EsgActivityRecord(Base, IdMixin):
+class EsgActivityRecord(TenantScoped, Base, IdMixin):
     """Immutable ledger row. Corrections insert a superseding row."""
 
     __tablename__ = "EsgActivityRecord"
@@ -175,12 +181,19 @@ class EsgActivityRecord(Base, IdMixin):
     isCurrent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     restatementId: Mapped[str | None] = mapped_column(String)
     importBatchId: Mapped[str | None] = mapped_column(String)
+    # Provenance. ``sourceType`` says what the figure was read from (a meter, a
+    # bill); ``origin`` says which route brought it into the portal.
+    origin: Mapped[str] = mapped_column(String, nullable=False, default="manual", server_default="manual")
+    ingestedById: Mapped[str | None] = mapped_column(String)
+    ingestedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    extractionConfidence: Mapped[float | None] = mapped_column(Float)
+    rawPayloadHash: Mapped[str | None] = mapped_column(String)
     createdAt: Mapped[datetime] = _ts()
     submittedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reviewedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class EsgDataTask(Base, IdMixin, TimestampMixin):
+class EsgDataTask(TenantScoped, Base, IdMixin, TimestampMixin):
     """A monthly data-collection task: one metric, one site, one month."""
 
     __tablename__ = "EsgDataTask"
@@ -203,7 +216,7 @@ class EsgDataTask(Base, IdMixin, TimestampMixin):
 
 
 # ── evidence store ──────────────────────────────────────────────────────────
-class EsgEvidence(Base, IdMixin):
+class EsgEvidence(TenantScoped, Base, IdMixin):
     __tablename__ = "EsgEvidence"
     __table_args__ = (Index("ix_esg_evidence_hash", "partition", "sha256"),)
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
@@ -243,7 +256,7 @@ class EsgEvidenceAccess(Base, IdMixin):
 
 
 # ── factor library ──────────────────────────────────────────────────────────
-class EmissionFactorSet(Base, IdMixin, TimestampMixin):
+class EmissionFactorSet(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "EmissionFactorSet"
     __table_args__ = (UniqueConstraint("partition", "code", "version", name="uq_factor_set_version"),)
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
@@ -275,7 +288,7 @@ class EmissionFactor(Base, IdMixin):
 
 
 # ── calculations ────────────────────────────────────────────────────────────
-class EsgCalculationRun(Base, IdMixin):
+class EsgCalculationRun(TenantScoped, Base, IdMixin):
     __tablename__ = "EsgCalculationRun"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     kind: Mapped[str] = mapped_column(String, nullable=False, default="FINAL")  # FINAL|PREVIEW|RESTATEMENT
@@ -290,6 +303,9 @@ class EsgCalculationRun(Base, IdMixin):
     createdById: Mapped[str] = mapped_column(String, nullable=False)
     createdAt: Mapped[datetime] = _ts()
     note: Mapped[str | None] = mapped_column(String)
+    title: Mapped[str | None] = mapped_column(String)  # what a person would call this run
+    reason: Mapped[str | None] = mapped_column(Text)  # why it was needed; required for a restatement
+    engineVersion: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
 
 
 class EsgCalcResult(Base, IdMixin):
@@ -335,7 +351,7 @@ class DisclosureMapping(Base, IdMixin):
     note: Mapped[str | None] = mapped_column(String)
 
 
-class EsgNarrative(Base, IdMixin, TimestampMixin):
+class EsgNarrative(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "EsgNarrative"
     __table_args__ = (UniqueConstraint("partition", "fy", "slotKey", name="uq_esg_narrative"),)
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
@@ -351,7 +367,7 @@ class EsgNarrative(Base, IdMixin, TimestampMixin):
     flaggedRecalculated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
-class EsgDisclosureFlag(Base, IdMixin):
+class EsgDisclosureFlag(TenantScoped, Base, IdMixin):
     """A disclosure marked 'recalculated' after a factor change or restatement."""
 
     __tablename__ = "EsgDisclosureFlag"
@@ -366,7 +382,7 @@ class EsgDisclosureFlag(Base, IdMixin):
 
 
 # ── data quality ────────────────────────────────────────────────────────────
-class EsgDataQualityIssue(Base, IdMixin, TimestampMixin):
+class EsgDataQualityIssue(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "EsgDataQualityIssue"
     __table_args__ = (UniqueConstraint("fingerprint", name="uq_esg_dq_fingerprint"),)
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
@@ -387,7 +403,7 @@ class EsgDataQualityIssue(Base, IdMixin, TimestampMixin):
 
 
 # ── restatement ─────────────────────────────────────────────────────────────
-class EsgRestatement(Base, IdMixin, TimestampMixin):
+class EsgRestatement(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "EsgRestatement"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     periodId: Mapped[str] = mapped_column(String, nullable=False)
@@ -409,9 +425,9 @@ class EsgRestatement(Base, IdMixin, TimestampMixin):
     diffJson: Mapped[dict | None] = mapped_column(JSON)
 
 
-class EsgAuditLog(Base, IdMixin):
-    """Domain audit trail for every ESG write (in addition to the platform
-    ORM audit chain). Hash-chained per partition."""
+class EsgAuditLog(TenantScoped, Base, IdMixin):
+    """Audit trail for every ESG write. Hash-chained per partition and
+    append-only: a database trigger refuses UPDATE, DELETE and TRUNCATE."""
 
     __tablename__ = "EsgAuditLog"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
@@ -421,13 +437,17 @@ class EsgAuditLog(Base, IdMixin):
     entity: Mapped[str] = mapped_column(String, nullable=False)
     entityId: Mapped[str | None] = mapped_column(String, index=True)
     detailJson: Mapped[dict | None] = mapped_column(JSON)
+    actorRole: Mapped[str | None] = mapped_column(String)
+    beforeJson: Mapped[dict | None] = mapped_column(JSON)
+    afterJson: Mapped[dict | None] = mapped_column(JSON)
+    reason: Mapped[str | None] = mapped_column(Text)
     prevHash: Mapped[str | None] = mapped_column(String)
     hash: Mapped[str] = mapped_column(String, nullable=False)
     createdAt: Mapped[datetime] = _ts()
 
 
 # ── targets, missions, reductions ───────────────────────────────────────────
-class EsgMission(Base, IdMixin, TimestampMixin):
+class EsgMission(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "EsgMission"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     code: Mapped[str] = mapped_column(String, nullable=False)
@@ -438,7 +458,7 @@ class EsgMission(Base, IdMixin, TimestampMixin):
     sortOrder: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
-class EsgObjective(Base, IdMixin, TimestampMixin):
+class EsgObjective(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "EsgObjective"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     missionId: Mapped[str] = mapped_column(ForeignKey("EsgMission.id"), nullable=False, index=True)
@@ -455,7 +475,7 @@ class EsgObjective(Base, IdMixin, TimestampMixin):
     reductionUnit: Mapped[str | None] = mapped_column(String)  # kWh|kL|kg — benefits counted toward it
 
 
-class EsgTarget(Base, IdMixin, TimestampMixin):
+class EsgTarget(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "EsgTarget"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     code: Mapped[str] = mapped_column(String, nullable=False)
@@ -469,7 +489,7 @@ class EsgTarget(Base, IdMixin, TimestampMixin):
     unit: Mapped[str] = mapped_column(String, nullable=False, default="tCO2e")
 
 
-class EsgDecarbLever(Base, IdMixin):
+class EsgDecarbLever(TenantScoped, Base, IdMixin):
     __tablename__ = "EsgDecarbLever"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     targetId: Mapped[str] = mapped_column(String, nullable=False, index=True)
@@ -481,7 +501,7 @@ class EsgDecarbLever(Base, IdMixin):
     capexInr: Mapped[float | None] = mapped_column(Float)
 
 
-class EsgBenefitLink(Base, IdMixin):
+class EsgBenefitLink(TenantScoped, Base, IdMixin):
     """Links a benefit (EsgBenefit) to an objective. Progress counts only
     VALIDATED benefits."""
 
@@ -496,7 +516,7 @@ class EsgBenefitLink(Base, IdMixin):
 
 
 # ── value chain ─────────────────────────────────────────────────────────────
-class ValueChainPartner(Base, IdMixin, TimestampMixin):
+class ValueChainPartner(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "ValueChainPartner"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     code: Mapped[str] = mapped_column(String, nullable=False)
@@ -519,7 +539,7 @@ class ValueChainPartner(Base, IdMixin, TimestampMixin):
     greenCreditNote: Mapped[str | None] = mapped_column(Text)
 
 
-class SupplierQuestionnaire(Base, IdMixin, TimestampMixin):
+class SupplierQuestionnaire(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "SupplierQuestionnaire"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     partnerId: Mapped[str] = mapped_column(String, nullable=False, index=True)
@@ -548,7 +568,7 @@ class SupplierResponse(Base, IdMixin):
 
 
 # ── apparel chemistry ───────────────────────────────────────────────────────
-class EsgRestrictedSubstance(Base, IdMixin):
+class EsgRestrictedSubstance(TenantScoped, Base, IdMixin):
     __tablename__ = "EsgRestrictedSubstance"
     __table_args__ = (UniqueConstraint("partition", "listCode", "casNumber", name="uq_rsl_cas"),)
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
@@ -561,7 +581,7 @@ class EsgRestrictedSubstance(Base, IdMixin):
     limitUnit: Mapped[str | None] = mapped_column(String)
 
 
-class EsgSiteChemical(Base, IdMixin, TimestampMixin):
+class EsgSiteChemical(TenantScoped, Base, IdMixin, TimestampMixin):
     """Chemical inventory line per site (formulation level, CAS-keyed)."""
 
     __tablename__ = "EsgSiteChemical"
@@ -578,7 +598,7 @@ class EsgSiteChemical(Base, IdMixin, TimestampMixin):
     screenedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class EsgWastewaterTest(Base, IdMixin):
+class EsgWastewaterTest(TenantScoped, Base, IdMixin):
     __tablename__ = "EsgWastewaterTest"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     plantId: Mapped[str] = mapped_column(String, nullable=False, index=True)
@@ -591,7 +611,7 @@ class EsgWastewaterTest(Base, IdMixin):
     passed: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
 
-class EsgInputCertificate(Base, IdMixin):
+class EsgInputCertificate(TenantScoped, Base, IdMixin):
     __tablename__ = "EsgInputCertificate"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     partnerId: Mapped[str | None] = mapped_column(String, index=True)
@@ -603,7 +623,7 @@ class EsgInputCertificate(Base, IdMixin):
     validUntil: Mapped[date] = mapped_column(Date, nullable=False)
 
 
-class EsgIssueCapa(Base, IdMixin, TimestampMixin):
+class EsgIssueCapa(TenantScoped, Base, IdMixin, TimestampMixin):
     """Corrective action raised from an ESG issue (chemistry non-conformance,
     supplier contradiction). Kept inside ESG so the demo partition never writes
     into the platform CAPA register's numbering."""
@@ -622,7 +642,7 @@ class EsgIssueCapa(Base, IdMixin, TimestampMixin):
 
 
 # ── materiality ─────────────────────────────────────────────────────────────
-class MaterialityTopic(Base, IdMixin):
+class MaterialityTopic(TenantScoped, Base, IdMixin):
     __tablename__ = "MaterialityTopic"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     code: Mapped[str] = mapped_column(String, nullable=False)
@@ -632,7 +652,7 @@ class MaterialityTopic(Base, IdMixin):
     narrativeSlot: Mapped[str | None] = mapped_column(String)
 
 
-class MaterialityAssessment(Base, IdMixin, TimestampMixin):
+class MaterialityAssessment(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "MaterialityAssessment"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     fy: Mapped[str] = mapped_column(String, nullable=False)
@@ -657,7 +677,7 @@ class StakeholderSurveyResponse(Base, IdMixin):
 
 
 # ── climate risk ────────────────────────────────────────────────────────────
-class ClimateRiskSite(Base, IdMixin):
+class ClimateRiskSite(TenantScoped, Base, IdMixin):
     __tablename__ = "ClimateRiskSite"
     __table_args__ = (UniqueConstraint("plantId", "hazard", "scenario", name="uq_climate_site_hazard"),)
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
@@ -671,7 +691,7 @@ class ClimateRiskSite(Base, IdMixin):
 
 
 # ── assurance ───────────────────────────────────────────────────────────────
-class AssessorEngagement(Base, IdMixin, TimestampMixin):
+class AssessorEngagement(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "AssessorEngagement"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
@@ -683,7 +703,7 @@ class AssessorEngagement(Base, IdMixin, TimestampMixin):
     createdById: Mapped[str] = mapped_column(String, nullable=False)
 
 
-class AssessorQuery(Base, IdMixin, TimestampMixin):
+class AssessorQuery(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "AssessorQuery"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     engagementId: Mapped[str] = mapped_column(String, nullable=False, index=True)
@@ -696,7 +716,7 @@ class AssessorQuery(Base, IdMixin, TimestampMixin):
 
 
 # ── copilot ─────────────────────────────────────────────────────────────────
-class EsgAiDraft(Base, IdMixin):
+class EsgAiDraft(TenantScoped, Base, IdMixin):
     __tablename__ = "EsgAiDraft"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     kind: Mapped[str] = mapped_column(String, nullable=False)  # NARRATIVE|QA|EXTRACTION
@@ -710,7 +730,7 @@ class EsgAiDraft(Base, IdMixin):
 
 
 # ── peers ───────────────────────────────────────────────────────────────────
-class PeerCompany(Base, IdMixin):
+class PeerCompany(TenantScoped, Base, IdMixin):
     __tablename__ = "PeerCompany"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
@@ -730,7 +750,7 @@ class PeerMetric(Base, IdMixin):
 
 
 # ── legacy migration ────────────────────────────────────────────────────────
-class LegacyImportTemplate(Base, IdMixin, TimestampMixin):
+class LegacyImportTemplate(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "LegacyImportTemplate"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
@@ -738,7 +758,7 @@ class LegacyImportTemplate(Base, IdMixin, TimestampMixin):
     createdById: Mapped[str] = mapped_column(String, nullable=False)
 
 
-class LegacyImportBatch(Base, IdMixin, TimestampMixin):
+class LegacyImportBatch(TenantScoped, Base, IdMixin, TimestampMixin):
     __tablename__ = "LegacyImportBatch"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     fileName: Mapped[str] = mapped_column(String, nullable=False)
@@ -765,7 +785,7 @@ class LegacyImportRow(Base, IdMixin):
     recordId: Mapped[str | None] = mapped_column(String)
 
 
-class FiledDisclosureValue(Base, IdMixin):
+class FiledDisclosureValue(TenantScoped, Base, IdMixin):
     """A figure from a previously filed report (synthetic), for reconciliation."""
 
     __tablename__ = "FiledDisclosureValue"

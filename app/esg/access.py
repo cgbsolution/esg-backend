@@ -25,6 +25,7 @@ from app.models.user import User
 from app.services.modules import is_enabled_for_plant
 from app.services.permissions import permission_codes
 
+from .flags import load_flags
 from .models import (
     PERIOD_LOCKED,
     PERIOD_RESTATED,
@@ -34,6 +35,7 @@ from .models import (
     EsgTenantSetting,
     EsgUserSite,
 )
+from .tenancy import bind_tenant
 
 PERMISSIONS = {
     "ESG.READ": "View ESG data, results and reports",
@@ -87,6 +89,7 @@ class EsgCtx:
     site_ids: list[str]  # sites this user may see
     all_sites: bool
     perms: set[str] = field(default_factory=set)
+    flags: dict[str, bool] = field(default_factory=dict)
 
     def has(self, code: str) -> bool:
         return code in self.perms
@@ -100,6 +103,8 @@ async def _perm_set(db: AsyncSession, user_id: str) -> set[str]:
 
 
 async def resolve_partition(db: AsyncSession, user: User) -> str | None:
+    """The tenant a user belongs to, from their home site or a site they cover.
+    Someone with neither belongs to no tenant and gets nothing."""
     if user.plantId:
         prof = (await db.execute(select(EsgSiteProfile).where(EsgSiteProfile.plantId == user.plantId))).scalar_one_or_none()
         if prof:
@@ -109,8 +114,7 @@ async def resolve_partition(db: AsyncSession, user: User) -> str | None:
         prof = (await db.execute(select(EsgSiteProfile).where(EsgSiteProfile.plantId == us.plantId))).scalar_one_or_none()
         if prof:
             return prof.partition
-    row = (await db.execute(select(EsgTenantSetting).order_by(EsgTenantSetting.createdAt).limit(1))).scalar_one_or_none()
-    return row.partition if row else None
+    return None
 
 
 def require_esg(permission: str | None = "ESG.READ", module: str = "ESG_CORE"):
@@ -123,6 +127,7 @@ def require_esg(permission: str | None = "ESG.READ", module: str = "ESG_CORE"):
         partition = await resolve_partition(db, user)
         if not partition:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "No ESG partition is configured for your account.")
+        bind_tenant(db, partition)
         setting = (await db.execute(select(EsgTenantSetting).where(EsgTenantSetting.partition == partition))).scalar_one()
         if not is_enabled_for_plant(module, user.plantId) or not is_enabled_for_plant("ESG_CORE", user.plantId):
             raise HTTPException(status.HTTP_403_FORBIDDEN, f"The {module} module is disabled for your site.")
@@ -138,7 +143,8 @@ def require_esg(permission: str | None = "ESG.READ", module: str = "ESG_CORE"):
                 prof = (await db.execute(select(EsgSiteProfile.plantId).where(EsgSiteProfile.plantId == user.plantId, EsgSiteProfile.partition == partition))).scalar_one_or_none()
                 if prof:
                     sites.append(user.plantId)
-        return EsgCtx(user=user, partition=partition, setting=setting, site_ids=sites, all_sites=all_sites, perms=perms)
+        return EsgCtx(user=user, partition=partition, setting=setting, site_ids=sites, all_sites=all_sites, perms=perms,
+                      flags=await load_flags(db, partition))
 
     return _dep
 
@@ -173,19 +179,25 @@ def assert_period_open(period: EsgReportingPeriod) -> None:
 
 
 async def audit(db: AsyncSession, partition: str, actor: User | None, action: str, entity: str,
-                entity_id: str | None, detail: dict | None = None, actor_label: str | None = None) -> None:
+                entity_id: str | None, detail: dict | None = None, actor_label: str | None = None, *,
+                before: dict | None = None, after: dict | None = None, reason: str | None = None) -> None:
+    """Add one audit row. ``before`` and ``after`` hold the changed fields of a
+    change; ``reason`` is what the person gave. None of the three may hold a secret."""
     prev = (await db.execute(
         select(EsgAuditLog.hash).where(EsgAuditLog.partition == partition)
         .order_by(EsgAuditLog.createdAt.desc(), EsgAuditLog.id.desc()).limit(1)
     )).scalar_one_or_none()
     now = datetime.now(timezone.utc)
-    payload = json.dumps({
-        "p": prev, "a": action, "e": entity, "i": entity_id, "u": actor.id if actor else actor_label,
-        "d": detail, "t": now.isoformat(),
-    }, sort_keys=True, default=str)
+    body = {"p": prev, "a": action, "e": entity, "i": entity_id, "u": actor.id if actor else actor_label,
+            "d": detail, "t": now.isoformat()}
+    role = actor.role if actor else None
+    # Keys are added only when present, so rows written before they existed still verify.
+    body |= {k: v for k, v in (("r", role), ("b", before), ("n", after), ("w", reason)) if v is not None}
+    payload = json.dumps(body, sort_keys=True, default=str)
     db.add(EsgAuditLog(
         partition=partition, actorId=actor.id if actor else None, actorLabel=actor_label or (actor.name if actor else None),
-        action=action, entity=entity, entityId=entity_id, detailJson=detail, prevHash=prev,
+        action=action, entity=entity, entityId=entity_id, detailJson=detail, actorRole=role,
+        beforeJson=before, afterJson=after, reason=reason, prevHash=prev,
         hash=hashlib.sha256(payload.encode()).hexdigest(), createdAt=now,
     ))
 

@@ -1,0 +1,90 @@
+"""The migrations themselves, oldest first. Never edit a step that has shipped."""
+
+from __future__ import annotations
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from .. import models as M
+from .. import models_platform as P
+from . import add_columns, create_tables, step
+
+# Audit rows can be added and read, nothing else. A statement-level trigger is
+# needed for TRUNCATE, which row triggers never see.
+AUDIT_GUARD = """
+CREATE OR REPLACE FUNCTION esg_audit_is_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'The audit log is append-only: % is not allowed.', TG_OP USING ERRCODE = 'insufficient_privilege';
+END $$;
+DROP TRIGGER IF EXISTS esg_audit_no_change ON "EsgAuditLog";
+CREATE TRIGGER esg_audit_no_change BEFORE UPDATE OR DELETE ON "EsgAuditLog" FOR EACH ROW EXECUTE FUNCTION esg_audit_is_append_only();
+DROP TRIGGER IF EXISTS esg_audit_no_truncate ON "EsgAuditLog";
+CREATE TRIGGER esg_audit_no_truncate BEFORE TRUNCATE ON "EsgAuditLog" FOR EACH STATEMENT EXECUTE FUNCTION esg_audit_is_append_only();
+"""
+
+# Workflow stamps on a ledger row may change. What it says was measured may not,
+# or an issued run could no longer be reproduced.
+LEDGER_GUARD = """
+CREATE OR REPLACE FUNCTION esg_record_value_is_fixed() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (NEW."partition", NEW."plantId", NEW."periodMonth", NEW."metricCode", NEW."value", NEW."unit", NEW."normalisedValue", NEW."normalisedUnit")
+     IS DISTINCT FROM
+     (OLD."partition", OLD."plantId", OLD."periodMonth", OLD."metricCode", OLD."value", OLD."unit", OLD."normalisedValue", OLD."normalisedUnit") THEN
+    RAISE EXCEPTION 'An activity record cannot be changed. Add a superseding record.' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS esg_record_value_fixed ON "EsgActivityRecord";
+CREATE TRIGGER esg_record_value_fixed BEFORE UPDATE ON "EsgActivityRecord" FOR EACH ROW EXECUTE FUNCTION esg_record_value_is_fixed();
+"""
+
+
+async def script(conn: AsyncConnection, sql: str) -> None:
+    """Run several statements. Function bodies are split on their $$ quotes, not on every semicolon."""
+    stmts, buf, quoted = [], "", False
+    for line in sql.strip().splitlines():
+        buf += line + "\n"
+        if line.count("$$") % 2:
+            quoted = not quoted
+        if not quoted and line.rstrip().endswith(";"):
+            stmts.append(buf)
+            buf = ""
+    for s in stmts:
+        await conn.exec_driver_sql(s)
+
+
+@step("0001_foundation")
+async def foundation(conn: AsyncConnection) -> None:
+    await create_tables(conn, P.PLATFORM_TABLES)
+    await add_columns(conn, M.EsgAuditLog, ["actorRole", "beforeJson", "afterJson", "reason"])
+    await add_columns(conn, M.EsgActivityRecord, ["origin", "ingestedById", "ingestedAt", "extractionConfidence", "rawPayloadHash"])
+    await add_columns(conn, M.EsgCalculationRun, ["title", "reason", "engineVersion"])
+    await conn.execute(text("""
+        UPDATE "EsgActivityRecord" SET
+          origin = CASE WHEN "sourceType" = 'MODULE' THEN 'safeops360' WHEN "sourceType" = 'IMPORT' THEN 'legacy_import'
+                        WHEN "sourceType" = 'API' THEN 'connector' WHEN "aiAssisted" THEN 'ocr' ELSE 'manual' END,
+          "ingestedById" = "makerId", "ingestedAt" = "createdAt"
+        WHERE "ingestedAt" IS NULL"""))
+    await script(conn, AUDIT_GUARD)
+    await script(conn, LEDGER_GUARD)
+
+
+@step("0002_tenant_config")
+async def tenant_config(conn: AsyncConnection) -> None:
+    await add_columns(conn, M.EsgTenantSetting, ["shortName", "logoUrl", "fyStartMonth", "displayJson", "xbrlEntryPoint"])
+    # Runs get a name a person would use. The old free-text note named the seed or the restatement's id.
+    await conn.execute(text("""
+        UPDATE "EsgCalculationRun" r SET title = coalesce(
+            (SELECT max(p.fy) FROM "EsgReportingPeriod" p WHERE p.partition = r.partition AND p.status IN ('LOCKED', 'RESTATED')
+               AND p.fy IN (SELECT q.fy FROM "EsgReportingPeriod" q WHERE q.partition = r.partition GROUP BY q.fy HAVING count(*) = 12)),
+            'All years') || ' initial calculation', note = NULL
+        WHERE r.title IS NULL AND r.kind = 'FINAL' AND r.note ILIKE '%demo seed%'"""))
+    await conn.execute(text("""
+        UPDATE "EsgCalculationRun" r SET
+          title = 'Restatement: ' || trim(to_char(x."periodMonth", 'Month')) || ' ' || to_char(x."periodMonth", 'YYYY') || ' '
+                  || lower(left(m.name, 1)) || substr(m.name, 2) || ' correction at ' || pl.code,
+          reason = x.reason, note = NULL
+        FROM "EsgRestatement" x JOIN "EsgMetricDefinition" m ON m.code = x."metricCode" JOIN "Plant" pl ON pl.id = x."plantId"
+        WHERE r.title IS NULL AND x."afterRunId" = r.id"""))
+    await conn.execute(text("""UPDATE "EsgCalculationRun" SET title = CASE kind WHEN 'RESTATEMENT' THEN 'Restatement' ELSE 'Calculation' END
+                               WHERE title IS NULL"""))

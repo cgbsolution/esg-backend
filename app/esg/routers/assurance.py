@@ -39,6 +39,7 @@ from ..calc import run_calculation
 from ..catalog import METRIC_BY_CODE, METRICS, RESULTS
 from ..common import result_label, site_map, user_names
 from ..frameworks import NARRATIVE_SLOTS
+from ..tenancy import tenant_user_ids
 from ..units import UnitError, allowed_units, to_canonical
 from ..xbrl import _element_map, element_name
 from .reporting import _fy_locked, brsr_core
@@ -100,11 +101,11 @@ FY_RE = re.compile(r"^FY \d{4}-\d{2}$")
 # ═══════════════════════════════════════════════════════════════════════════
 # F15 — assessor engagements and queries
 # ═══════════════════════════════════════════════════════════════════════════
-async def _assessor_candidates(db: AsyncSession) -> list[User]:
+async def _assessor_candidates(db: AsyncSession, partition: str) -> list[User]:
     ids = {u for (u,) in (await db.execute(
         select(UserRole.userId).join(RolePermission, RolePermission.roleId == UserRole.roleId)
         .join(Permission, Permission.id == RolePermission.permissionId).where(Permission.code == "ESG.ASSURE")
-    )).all()}
+    )).all()} & await tenant_user_ids(db, partition)
     if not ids:
         return []
     return list((await db.execute(select(User).where(User.id.in_(ids)).order_by(User.name))).scalars())
@@ -191,7 +192,7 @@ ASSURE = require_esg("ESG.ASSURE", "ESG_ASSURANCE")
 @router.get("/assurance/assessors")
 async def assessor_candidates(ctx: EsgCtx = Depends(MANAGE), db: AsyncSession = Depends(get_db)):
     """Users who hold ESG.ASSURE — the people an engagement can name."""
-    return [_user_brief(u) | {"firm": (u.email or "").split("@")[-1]} for u in await _assessor_candidates(db)]
+    return [_user_brief(u) | {"firm": (u.email or "").split("@")[-1]} for u in await _assessor_candidates(db, ctx.partition)]
 
 
 @router.get("/assurance/engagements")
@@ -208,7 +209,7 @@ async def list_engagements(ctx: EsgCtx = Depends(MANAGE), db: AsyncSession = Dep
 async def create_engagement(body: EngagementIn, ctx: EsgCtx = Depends(MANAGE), db: AsyncSession = Depends(get_db)):
     if body.fy not in await _all_fys(db, ctx.partition):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"There is no reporting data for {body.fy}")
-    allowed = {u.id for u in await _assessor_candidates(db)}
+    allowed = {u.id for u in await _assessor_candidates(db, ctx.partition)}
     bad = [i for i in body.assessorUserIds if i not in allowed]
     if bad:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Every named assessor must hold the Assessor (ESG.ASSURE) role")
@@ -1311,7 +1312,7 @@ async def import_batch(bid: str, ctx: EsgCtx = Depends(IMPORT), db: AsyncSession
     run_info = None
     if imported:
         all_fys = await _all_fys(db, ctx.partition)
-        run, _res, ih, oh = await run_calculation(db, ctx.partition, all_fys, ctx.user.id, note=f"After legacy import {b.fileName}")
+        run, _res, ih, oh = await run_calculation(db, ctx.partition, all_fys, ctx.user.id, title=f"Calculation after the legacy import of {b.fileName}")
         await audit(db, ctx.partition, ctx.user, "CALC_RUN", "EsgCalculationRun", run.id, {"fys": all_fys, "outputsHash": oh, "trigger": "MIGRATION"})
         run_info = {"runId": run.id, "inputsHash": ih, "outputsHash": oh, "fys": all_fys}
     await db.commit()

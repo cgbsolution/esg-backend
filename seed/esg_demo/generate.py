@@ -907,7 +907,7 @@ async def main(args) -> None:
 
     # ── calculate, then DQ ──
     async with AsyncSessionLocal() as db:
-        run, results, ih, oh = await run_calculation(db, PARTITION, fys, system.id, note="Initial calculation after demo seed")
+        run, results, ih, oh = await run_calculation(db, PARTITION, fys, system.id, title=f"{fys[-2]} initial calculation")
         totals = {(r.fy, r.code): r.value for r in results if r.plant is None and r.month is None}
         for p in (await db.execute(select(M.EsgReportingPeriod).where(M.EsgReportingPeriod.partition == PARTITION,
                                                                        M.EsgReportingPeriod.status.in_([M.PERIOD_LOCKED, M.PERIOD_RESTATED])))).scalars():

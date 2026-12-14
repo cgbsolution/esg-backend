@@ -19,12 +19,14 @@ from .. import models as M
 from ..access import EsgCtx, assert_period_open, audit, client_ip, fy_of, get_period, need_site, require_esg
 from ..ai_provider import get_provider
 from ..calc import FSet, diff_totals, run_calculation
+from ..calc_manifest import replay
 from ..catalog import METRIC_BY_CODE, METRICS, RESULTS
 from ..common import (latest_run, metric_meta, month_label, parse_month, read_bytes, rec_out, result_label,
                       site_map, store_bytes, user_names)
 from ..dq import RULES, run_dq
 from ..frameworks import seed_catalogue
 from ..restate import carry_out
+from ..tenancy import tenant_user_ids
 from ..units import UnitError, allowed_units, to_canonical
 
 router = APIRouter(prefix="/api/esg", tags=["esg"])
@@ -147,7 +149,7 @@ async def lock_period(month: str, ctx: EsgCtx = Depends(require_esg("ESG.LOCK"))
         M.EsgDataTask.partition == ctx.partition, M.EsgDataTask.periodMonth == m, M.EsgDataTask.status != M.TASK_APPROVED))).scalar_one()
     if pending:
         raise HTTPException(status.HTTP_409_CONFLICT, {"message": f"{pending} data task(s) for {month_label(m)} are not approved yet."})
-    run, _res, ih, oh = await run_calculation(db, ctx.partition, await _all_fys(db, ctx.partition), ctx.user.id, note=f"Lock {month_label(m)}")
+    run, _res, ih, oh = await run_calculation(db, ctx.partition, await _all_fys(db, ctx.partition), ctx.user.id, title=f"{month_label(m)} lock")
     p.status, p.lockedAt, p.lockedById, p.lockRunId = M.PERIOD_LOCKED, _now(), ctx.user.id, run.id
     await audit(db, ctx.partition, ctx.user, "PERIOD_LOCK", "EsgReportingPeriod", p.id, {"month": month, "runId": run.id, "outputsHash": oh})
     await db.commit()
@@ -749,6 +751,7 @@ async def close_readiness(month: str | None = None, ctx: EsgCtx = Depends(requir
 # ── F4: calculation + lineage ───────────────────────────────────────────────
 class CalcIn(BaseModel):
     fys: list[str] | None = None
+    title: str | None = Field(None, min_length=3, max_length=160)
 
 
 async def _all_fys(db, partition) -> list[str]:
@@ -758,7 +761,7 @@ async def _all_fys(db, partition) -> list[str]:
 @router.post("/calc/run")
 async def calc_run(body: CalcIn, ctx: EsgCtx = Depends(require_esg("ESG.CALC")), db: AsyncSession = Depends(get_db)):
     fys = body.fys or await _all_fys(db, ctx.partition)
-    run, results, ih, oh = await run_calculation(db, ctx.partition, fys, ctx.user.id, note="Manual run")
+    run, results, ih, oh = await run_calculation(db, ctx.partition, fys, ctx.user.id, title=body.title)
     await audit(db, ctx.partition, ctx.user, "CALC_RUN", "EsgCalculationRun", run.id, {"fys": fys, "outputsHash": oh})
     await db.commit()
     return {"runId": run.id, "inputsHash": ih, "outputsHash": oh, "records": run.recordCount, "results": run.resultCount}
@@ -767,7 +770,7 @@ async def calc_run(body: CalcIn, ctx: EsgCtx = Depends(require_esg("ESG.CALC")),
 def _run_out(r: M.EsgCalculationRun, names: dict) -> dict:
     return {"id": r.id, "kind": r.kind, "createdAt": r.createdAt.isoformat(), "createdBy": names.get(r.createdById),
             "inputsHash": r.inputsHash, "outputsHash": r.outputsHash, "recordCount": r.recordCount, "resultCount": r.resultCount,
-            "factorSetIds": r.factorSetIds, "note": r.note, "fys": (r.totalsJson or {}).get("fys")}
+            "factorSetIds": r.factorSetIds, "title": r.title, "reason": r.reason, "engineVersion": r.engineVersion, "fys": (r.totalsJson or {}).get("fys")}
 
 
 @router.get("/calc/runs")
@@ -780,17 +783,13 @@ async def calc_runs(ctx: EsgCtx = Depends(require_esg("ESG.READ")), db: AsyncSes
 
 @router.post("/calc/runs/{run_id}/verify")
 async def calc_verify(run_id: str, ctx: EsgCtx = Depends(require_esg("ESG.READ")), db: AsyncSession = Depends(get_db)):
-    """Re-run with the same inputs and factor versions (no persistence) and compare hashes."""
+    """Run the engine again on the inputs this run used and compare the hashes."""
     r = await db.get(M.EsgCalculationRun, run_id)
     if r is None or r.partition != ctx.partition:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Run not found")
-    fys = (r.totalsJson or {}).get("fys") or await _all_fys(db, ctx.partition)
-    _, _res, ih, oh = await run_calculation(db, ctx.partition, fys, ctx.user.id, persist=False)
-    return {"runId": r.id, "stored": {"inputsHash": r.inputsHash, "outputsHash": r.outputsHash},
-            "recomputed": {"inputsHash": ih, "outputsHash": oh},
-            "inputsMatch": ih == r.inputsHash, "outputsMatch": oh == r.outputsHash,
-            "reproducible": (ih == r.inputsHash) and (oh == r.outputsHash),
-            "note": None if ih == r.inputsHash else "Inputs changed since this run (new approvals, corrections or factor versions)."}
+    out = await replay(db, r)
+    await db.commit()
+    return out
 
 
 @router.get("/calc/results")
@@ -855,7 +854,8 @@ async def lineage(result_id: str, ctx: EsgCtx = Depends(require_esg(None)), db: 
                        "computable": x.computable, "note": x.note, "formula": x.formula, "plantId": x.plantId,
                        "siteName": sites.get(x.plantId, {}).get("name") if x.plantId else "Entity total",
                        "month": x.periodMonth.isoformat() if x.periodMonth else None},
-            "run": {"id": run.id, "createdAt": run.createdAt.isoformat(), "inputsHash": run.inputsHash, "outputsHash": run.outputsHash, "kind": run.kind},
+            "run": {"id": run.id, "createdAt": run.createdAt.isoformat(), "inputsHash": run.inputsHash, "outputsHash": run.outputsHash, "kind": run.kind,
+                    "title": run.title, "reason": run.reason, "engineVersion": run.engineVersion},
             "sources": by_src,
             "records": sorted([rec_out(r, names, sites) for r in recs], key=lambda r: (r["periodMonth"], r["siteCode"] or "", r["metricCode"]))[:2000],
             "recordCount": len(recs),
@@ -895,7 +895,8 @@ async def restatements(ctx: EsgCtx = Depends(require_esg("ESG.READ")), db: Async
 async def restatement_approvers(ctx: EsgCtx = Depends(require_esg("ESG.RESTATE_REQUEST")), db: AsyncSession = Depends(get_db)):
     from app.services.permissions import has_permission
 
-    users = (await db.execute(select(User).where(User.isActive.is_(True)).order_by(User.name))).scalars().all()
+    users = (await db.execute(select(User).where(User.isActive.is_(True), User.id.in_(await tenant_user_ids(db, ctx.partition)))
+                              .order_by(User.name))).scalars().all()
     out = []
     for u in users:
         if u.id != ctx.user.id and await has_permission(db, u.id, "ESG.RESTATE_APPROVE"):
@@ -929,7 +930,7 @@ async def request_restatement(body: RestateIn, ctx: EsgCtx = Depends(require_esg
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose an approver other than yourself")
     from app.services.permissions import has_permission
 
-    if not await has_permission(db, body.approverId, "ESG.RESTATE_APPROVE"):
+    if body.approverId not in await tenant_user_ids(db, ctx.partition) or not await has_permission(db, body.approverId, "ESG.RESTATE_APPROVE"):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The chosen approver cannot approve restatements")
     meta = metric_meta(r.metricCode)
     try:
@@ -1117,7 +1118,7 @@ async def approve_set(set_id: str, ctx: EsgCtx = Depends(require_esg("ESG.FACTOR
     s.status, s.publishedAt, s.publishedById = M.FACTOR_PUBLISHED, _now(), ctx.user.id
     await db.flush()
     run, after, _, oh = await run_calculation(db, ctx.partition, await _all_fys(db, ctx.partition), ctx.user.id,
-                                              note=f"Factor set {s.code} v{s.version} published")
+                                              title=f"Factor set {s.code} v{s.version} published")
     diff = diff_totals(before, [a for a in after if a.fy in fys])
     for d in diff:
         db.add(M.EsgDisclosureFlag(partition=ctx.partition, fy=d["fy"], resultCode=d["resultCode"], reason="FACTOR_CHANGE", refId=s.id,

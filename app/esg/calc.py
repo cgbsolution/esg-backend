@@ -85,6 +85,18 @@ class Override:
     tco2e: float
 
 
+@dataclass
+class Inputs:
+    """Everything a run depends on. Same inputs, same hashes."""
+    records: list[Rec]
+    sets: list[FSet]
+    overrides: list[Override]
+    site_types: dict[str, str]
+    fys: list[str]
+    engine: int = 1
+    extras: dict = field(default_factory=dict)  # engine 2 only: plain JSON, hashed line by line
+
+
 def resolve_set(sets: list[FSet], month: date) -> FSet | None:
     live = [s for s in sets if s.effective_from <= month and (s.effective_to is None or month < s.effective_to)]
     return max(live, key=lambda s: (s.effective_from, s.version)) if live else None
@@ -535,10 +547,30 @@ def outputs_hash(results: list[Result]) -> str:
     return h.hexdigest()
 
 
+def compute_inputs(inp: Inputs) -> list[Result]:
+    """Run the engine version the inputs ask for."""
+    months = {fy: months_between(*fy_bounds(fy)) for fy in inp.fys}
+    base = compute(inp.records, inp.sets, inp.site_types, inp.fys, inp.overrides, months)
+    if inp.engine == 1:
+        return base
+    from .calc_v2 import extend
+
+    return extend(inp, base)
+
+
+def hash_inputs(inp: Inputs) -> str:
+    h = inputs_hash(inp.records, inp.sets, inp.overrides)
+    if inp.engine == 1:
+        return h
+    from .calc_v2 import extras_hash
+
+    return extras_hash(h, inp)
+
+
 # ── persistence ─────────────────────────────────────────────────────────────
-async def load_sets(db: AsyncSession, partition: str, extra: FSet | None = None) -> list[FSet]:
+async def load_sets(db: AsyncSession, partition: str, extra: FSet | None = None, statuses: tuple[str, ...] = (FACTOR_PUBLISHED,)) -> list[FSet]:
     sets = (await db.execute(select(EmissionFactorSet).where(
-        EmissionFactorSet.partition == partition, EmissionFactorSet.status == FACTOR_PUBLISHED
+        EmissionFactorSet.partition == partition, EmissionFactorSet.status.in_(statuses)
     ))).scalars().all()
     out: list[FSet] = []
     for s in sets:
@@ -566,7 +598,7 @@ async def load_records(db: AsyncSession, partition: str, d_from: date, d_to: dat
         EsgActivityRecord.partition == partition, EsgActivityRecord.isCurrent.is_(True),
         EsgActivityRecord.status == REC_APPROVED,
         EsgActivityRecord.periodMonth >= d_from, EsgActivityRecord.periodMonth <= d_to,
-    ))).all()
+    ).order_by(EsgActivityRecord.id))).all()
     return [Rec(r[0], r[1], r[2], r[3], float(r[4])) for r in rows]
 
 
@@ -584,29 +616,41 @@ async def site_types(db: AsyncSession, partition: str) -> dict[str, str]:
     return {p: t for p, t in rows}
 
 
-async def run_calculation(db: AsyncSession, partition: str, fys: list[str], user_id: str, kind: str = "FINAL",
-                          draft_set: FSet | None = None, note: str | None = None, persist: bool = True):
-    d_from = min(fy_bounds(f)[0] for f in fys)
-    d_to = max(fy_bounds(f)[1] for f in fys)
+async def gather(db: AsyncSession, partition: str, fys: list[str], draft_set: FSet | None = None) -> Inputs:
+    """The inputs a run started now would use."""
     sets = await load_sets(db, partition, draft_set)
-    recs = await load_records(db, partition, d_from, d_to)
+    recs = await load_records(db, partition, min(fy_bounds(f)[0] for f in fys), max(fy_bounds(f)[1] for f in fys))
     overrides: list[Override] = []
     for fy in fys:
         overrides += await load_overrides(db, partition, fy)
-    st = await site_types(db, partition)
-    months_by_fy = {fy: months_between(*fy_bounds(fy)) for fy in fys}
-    results = compute(recs, sets, st, fys, overrides, months_by_fy)
-    ih, oh = inputs_hash(recs, sets, overrides), outputs_hash(results)
-    totals = {r.code: r.value for r in results if r.plant is None and r.month is None and r.fy == fys[-1]}
+    return Inputs(records=recs, sets=sets, overrides=overrides, site_types=await site_types(db, partition), fys=fys)
+
+
+async def run_calculation(db: AsyncSession, partition: str, fys: list[str], user_id: str, kind: str = "FINAL",
+                          draft_set: FSet | None = None, title: str | None = None, reason: str | None = None, persist: bool = True):
+    """Calculate ``fys``. Returns (run, results, inputs hash, outputs hash); ``run`` is None when not persisted.
+
+    A restatement has to say why it was made."""
+    if persist and kind == "RESTATEMENT" and not (reason or "").strip():
+        raise ValueError("A restatement needs a reason.")
+    inp = await gather(db, partition, fys, draft_set)
+    results = compute_inputs(inp)
+    ih, oh = hash_inputs(inp), outputs_hash(results)
     if not persist:
         return None, results, ih, oh
+    totals = {r.code: r.value for r in results if r.plant is None and r.month is None and r.fy == fys[-1]}
     run = EsgCalculationRun(
-        partition=partition, kind=kind, fyFrom=d_from, fyTo=d_to, factorSetIds=sorted(s.id for s in sets),
-        inputsHash=ih, outputsHash=oh, recordCount=len(recs), resultCount=len(results), totalsJson={"fys": fys, "latest": totals},
-        createdById=user_id, createdAt=datetime.now(timezone.utc), note=note,
+        partition=partition, kind=kind, fyFrom=min(fy_bounds(f)[0] for f in fys), fyTo=max(fy_bounds(f)[1] for f in fys),
+        factorSetIds=sorted(s.id for s in inp.sets), inputsHash=ih, outputsHash=oh, recordCount=len(inp.records), resultCount=len(results),
+        totalsJson={"fys": fys, "latest": totals}, createdById=user_id, createdAt=datetime.now(timezone.utc),
+        title=title or f"Calculation for {fys[0] if len(fys) == 1 else f'{fys[0]} to {fys[-1]}'}", reason=reason, engineVersion=inp.engine,
     )
     db.add(run)
     await db.flush()
+    from .calc_manifest import pack
+    from .models_platform import EsgRunManifest
+
+    db.add(EsgRunManifest(runId=run.id, partition=partition, payload=pack(inp)))
     # Core bulk insert (batched) — the ORM unit of work is ~2× slower for the
     # ~12k result rows of a full run, and long runs hit the web proxy deadline.
     rows = [dict(id=uuid4().hex, runId=run.id, plantId=r.plant, periodMonth=r.month, fy=r.fy, resultCode=r.code, value=r.value,

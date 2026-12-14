@@ -25,6 +25,12 @@ from .frameworks import disclosures_using
 from .units import to_canonical
 
 
+def run_title(x: M.EsgRestatement, metric_name: str, site_code: str) -> str:
+    """"Restatement: April 2026 grid electricity correction at KTW-S05"."""
+    name = metric_name if metric_name[:2].isupper() else metric_name[:1].lower() + metric_name[1:]
+    return f"Restatement: {x.periodMonth:%B %Y} {name} correction at {site_code}"
+
+
 async def carry_out(db: AsyncSession, partition: str, x: M.EsgRestatement, approver: User, note: str | None) -> dict:
     """Apply restatement ``x``. The caller has checked the approver and commits."""
     now = datetime.now(timezone.utc)
@@ -36,15 +42,17 @@ async def carry_out(db: AsyncSession, partition: str, x: M.EsgRestatement, appro
     new = M.EsgActivityRecord(partition=partition, plantId=old.plantId, periodId=old.periodId, periodMonth=old.periodMonth, metricCode=old.metricCode,
                               value=x.newValue, unit=x.newUnit, normalisedValue=conv.value, normalisedUnit=conv.unit, conversionNote=conv.note,
                               sourceType=old.sourceType, sourceRef=old.sourceRef, makerId=x.requestedById, checkerId=approver.id,
-                              status=M.REC_APPROVED, evidenceIds=old.evidenceIds, comment=f"Restatement: {x.reason}", taskId=old.taskId,
+                              status=M.REC_APPROVED, evidenceIds=old.evidenceIds, comment=f"Restatement: {x.reason}", taskId=old.taskId, origin=old.origin, ingestedById=x.requestedById, ingestedAt=now,
                               version=old.version + 1, supersedesId=old.id, isCurrent=True, restatementId=x.id,
                               createdAt=now, submittedAt=now, reviewedAt=now)
     old.isCurrent, old.status = False, M.REC_SUPERSEDED
     db.add(new)
     await db.flush()
 
+    sites = await site_map(db, partition)
+    site_code = sites.get(x.plantId, {}).get("code", "")
     fys = sorted({f for (f,) in (await db.execute(select(M.EsgReportingPeriod.fy).where(M.EsgReportingPeriod.partition == partition))).all()})
-    run, after, _, _ = await run_calculation(db, partition, fys, approver.id, kind="RESTATEMENT", note=f"Restatement {x.id}")
+    run, after, _, _ = await run_calculation(db, partition, fys, approver.id, kind="RESTATEMENT", title=run_title(x, meta["name"], site_code), reason=x.reason)
     totals = diff_totals(before, [a for a in after if a.fy == fy])
     disclosures = []
     for d in totals:
@@ -59,7 +67,7 @@ async def carry_out(db: AsyncSession, partition: str, x: M.EsgRestatement, appro
     x.diffJson = {"metric": [{"code": x.metricCode, "label": meta["name"], "before": old.normalisedValue, "after": conv.value, "unit": meta["unit"]}],
                   "results": totals, "disclosures": disclosures}
     await audit(db, partition, approver, "RESTATEMENT_APPROVE", "EsgRestatement", x.id,
-                {"newRecordId": new.id, "oldRecordId": old.id, "runId": run.id, "changedResults": len(totals)})
-    sites = await site_map(db, partition)
+                {"newRecordId": new.id, "oldRecordId": old.id, "runId": run.id, "changedResults": len(totals)},
+                before={"value": old.normalisedValue, "unit": old.normalisedUnit}, after={"value": conv.value, "unit": conv.unit}, reason=x.reason)
     await run_dq(db, partition, [x.periodMonth], {k: v["name"] for k, v in sites.items()})
     return {"newRecordId": new.id, "runId": run.id, "diff": x.diffJson}

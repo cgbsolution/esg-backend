@@ -13,9 +13,14 @@ class Base(DeclarativeBase):
     """Base class for every portal table."""
 
 
+def new_session() -> AsyncSession:
+    """A session outside a request, for jobs. Looked up at call time so tests can swap the factory."""
+    return AsyncSessionLocal()
+
+
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     """One transaction per request: commit on success, roll back on any error."""
-    async with AsyncSessionLocal() as session:
+    async with new_session() as session:
         try:
             yield session
             await session.commit()

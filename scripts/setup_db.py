@@ -15,16 +15,17 @@ from urllib.parse import urlparse
 
 from app.core.config import get_settings
 from app.core.db import AsyncSessionLocal, Base, engine
+from app.esg import migrations, models_all  # noqa: F401  (register tables)
 from app.esg.catalog import METRICS
 from app.esg.frameworks import seed_catalogue
 from app.esg.models import EsgMetricDefinition
 from app.esg.rbac import ensure_rbac
-from app.models import benefit, module_toggle, plant, safety, user  # noqa: F401  (register tables)
 
 
 async def main() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await migrations.run(conn)
     async with AsyncSessionLocal() as db:
         t = EsgMetricDefinition.__table__
         existing = {m["code"] for m in (await db.execute(t.select())).mappings()}
