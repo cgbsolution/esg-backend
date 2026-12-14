@@ -1,0 +1,24 @@
+{
+  "c80751f199860c3319f0f58ffed53fb0fcae69e2b1b9e266ab78eacb3b97eb44": {
+    "consumerNo": {
+      "value": "HT-945834",
+      "confidence": 0.95
+    },
+    "billingPeriod": {
+      "value": "01-May-2026 to 31-May-2026",
+      "confidence": 0.55
+    },
+    "unitsKwh": {
+      "value": 359154.0,
+      "confidence": 0.92
+    },
+    "demandKva": {
+      "value": 1381.0,
+      "confidence": 0.88
+    },
+    "amountInr": {
+      "value": 3106682.1,
+      "confidence": 0.96
+    }
+  }
+}
