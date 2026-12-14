@@ -8,10 +8,15 @@ import secrets
 from functools import lru_cache
 from pathlib import Path
 
+from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 API_ROOT = Path(__file__).resolve().parents[2]
 RUNTIME = API_ROOT / ".runtime"
+
+# Loaded into the environment, not just into Settings, because the AI providers
+# and the XBRL writer read os.environ directly. Real variables win over the file.
+load_dotenv(API_ROOT / ".env", override=False)
 
 
 class Settings(BaseSettings):
