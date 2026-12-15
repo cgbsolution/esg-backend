@@ -10,6 +10,7 @@ from .. import models_platform as P
 from .. import models_connectors as C
 from .. import models_intake as I
 from .. import models_quality as Q
+from .. import models_supplier as SP
 from . import add_columns, create_tables, step
 
 # Audit rows can be added and read, nothing else. A statement-level trigger is
@@ -122,3 +123,19 @@ async def intake(conn: AsyncConnection) -> None:
 async def connectors(conn: AsyncConnection) -> None:
     """ERP, HRMS and meter connectors: mapping templates and their versions, connectors, runs and every source row."""
     await create_tables(conn, C.CONNECTOR_TABLES)
+
+
+@step("0101_supplier_portal")
+async def supplier_portal(conn: AsyncConnection) -> None:
+    """Supplier contacts and sign-in, versioned questionnaires and translations, campaigns,
+    findings on supplier answers. Answers already given keep their meaning: a number in the
+    question's unit, accepted only when the questionnaire was reviewed."""
+    await create_tables(conn, SP.SUPPLIER_TABLES)
+    await add_columns(conn, M.SupplierQuestionnaire, SP.QUESTIONNAIRE_COLUMNS)
+    await add_columns(conn, M.SupplierResponse, SP.RESPONSE_COLUMNS)
+    await add_columns(conn, P.EsgOutboxEmail, SP.OUTBOX_COLUMNS)
+    await conn.execute(text("""UPDATE "SupplierQuestionnaire" SET "submittedAt" = "respondedAt", "submitCount" = 1
+                               WHERE "respondedAt" IS NOT NULL AND "submittedAt" IS NULL"""))
+    await conn.execute(text("""UPDATE "SupplierResponse" r SET "reviewStatus" = CASE q.status WHEN 'REVIEWED' THEN 'ACCEPTED' ELSE 'PENDING' END,
+                                      "enteredValue" = r."numericValue", "updatedAt" = r."answeredAt"
+                               FROM "SupplierQuestionnaire" q WHERE q.id = r."questionnaireId" AND r."reviewStatus" IS NULL"""))

@@ -9,11 +9,14 @@ Value chain
 * PUBLIC portal endpoints (``/portal/supplier/{token}``) need no login. Unknown,
   expired or revoked tokens get a plain 404, every view bumps ``accessCount``,
   and the payload carries nothing but this partner's own questionnaire.
-* On submit the answers are cross-checked against the partner's on-site audit
-  summary (an NC in an audit area contradicts a "Yes" to the related question),
-  a supplier-reported S1+S2 figure becomes the partner's supplier-specific
-  Scope 3 override, and the DQ engine is re-run so DQ.SUPPLIER_CONTRADICTION
-  appears (or auto-clears when the answer is corrected).
+* On submit the answers go through the supplier checks (app.esg.suppliers),
+  which include the cross-check against the partner's on-site audit summary
+  (an NC in an audit area contradicts a "Yes" to the related question), and the
+  DQ engine is re-run so DQ.SUPPLIER_CONTRADICTION appears (or auto-clears when
+  the answer is corrected). Nothing a supplier sends is used before review:
+  accepting the answers is what makes a supplier-reported S1+S2 figure the
+  partner's supplier-specific Scope 3 figure, and the BRSR value-chain
+  aggregates count accepted answers only.
 
 Chemistry
 ---------
@@ -42,6 +45,7 @@ from ..access import EsgCtx, audit, client_ip, require_esg
 from ..formatting import day, num
 from ..common import site_map, store_bytes, user_names
 from ..dq import run_dq
+from ..suppliers import service as SS
 
 router = APIRouter(prefix="/api/esg", tags=["esg-value_chain"])
 UTC = timezone.utc
@@ -128,19 +132,6 @@ def _audit_ncs(p: M.ValueChainPartner) -> list[dict]:
     return [f for f in (s.get("findings") or []) if (f.get("result") or "").upper() == "NC"]
 
 
-def _contradiction(p: M.ValueChainPartner, code: str, answer: str | None) -> str | None:
-    """Note text when this answer contradicts the partner's on-site audit, else None."""
-    q = TEMPLATE_BY_CODE.get(code)
-    if not q or q["kind"] != "yesno" or not _yes(answer):
-        return None
-    s = p.auditFindingSummary or {}
-    for f in _audit_ncs(p):
-        if AREA_QUESTION.get(f.get("area")) == code:
-            return (f"Site audit {s.get('auditRef', '')} ({s.get('auditDate', 'date n/a')}) recorded an NC in "
-                    f"{f.get('area')}: {f.get('note', '').rstrip('.')}. The supplier answered \"{answer.strip()[:120]}\".")
-    return None
-
-
 # ── value chain: internal ───────────────────────────────────────────────────
 async def _partners(db: AsyncSession, partition: str, fy: str | None) -> tuple[str | None, list[M.ValueChainPartner]]:
     fys = [f for (f,) in (await db.execute(select(M.ValueChainPartner.fyLabel).where(
@@ -172,8 +163,9 @@ def _q_state(q: M.SupplierQuestionnaire | None) -> str:
     return q.status
 
 
-def _latest_answered(qs: list[M.SupplierQuestionnaire]) -> M.SupplierQuestionnaire | None:
-    return next((q for q in qs if q.status in ("RESPONDED", "REVIEWED")), None)
+def _latest_answered(qs: list[M.SupplierQuestionnaire], accepted_only: bool = False) -> M.SupplierQuestionnaire | None:
+    """The newest questionnaire with submitted answers; with ``accepted_only`` the newest one a reviewer accepted."""
+    return next((q for q in qs if q.status in (("REVIEWED",) if accepted_only else ("RESPONDED", "REVIEWED"))), None)
 
 
 def _rank_map(rows: list[M.ValueChainPartner]) -> dict[str, int]:
@@ -194,7 +186,7 @@ async def list_partners(fy: str | None = None, category: str | None = None,
         M.ValueChainPartner.partition == ctx.partition).distinct())).all()})
     qmap = await _questionnaires(db, [p.id for p in rows])
     contra_q = set((await db.execute(select(M.SupplierResponse.questionnaireId).where(
-        M.SupplierResponse.contradictsAudit.is_(True)))).scalars().all())
+        M.SupplierResponse.contradictsAudit.is_(True), M.SupplierResponse.isDraft.is_(False)))).scalars().all())
     ranks = _rank_map(rows)
     items = []
     for p in rows:
@@ -270,16 +262,20 @@ def _ev_out(e: M.EsgEvidence) -> dict:
             "capturedAt": _iso(e.capturedAt), "captureMethod": e.captureMethod}
 
 
-def _answers_out(resps: list[M.SupplierResponse], ev: dict[str, M.EsgEvidence]) -> list[dict]:
-    order = {q["code"]: i for i, q in enumerate(TEMPLATE)}
+def _answers_out(resps: list[M.SupplierResponse], ev: dict[str, M.EsgEvidence], defn: dict | None = None) -> list[dict]:
+    """Submitted answers only: a supplier's unsent draft is theirs until they submit it."""
+    qs = [(s["title"], q) for s in (defn or {}).get("sections", []) for q in s["questions"]] or [(t["section"], t) for t in TEMPLATE]
+    meta = {q["code"]: (sec, q) for sec, q in qs}
+    order = {q["code"]: i for i, (_, q) in enumerate(qs)}
     out = []
-    for r in sorted(resps, key=lambda r: order.get(r.questionCode, 99)):
-        t = TEMPLATE_BY_CODE.get(r.questionCode, {})
+    for r in sorted([r for r in resps if not r.isDraft], key=lambda r: order.get(r.questionCode, 99)):
+        sec, t = meta.get(r.questionCode, (None, {}))
         e = ev.get(r.evidenceId or "")
-        out.append({"id": r.id, "questionCode": r.questionCode, "question": t.get("text", r.questionCode), "section": t.get("section"),
+        out.append({"id": r.id, "questionCode": r.questionCode, "question": t.get("text", r.questionCode), "section": sec,
                     "kind": t.get("kind"), "unit": t.get("unit"), "answer": r.answer, "numericValue": r.numericValue,
                     "evidence": _ev_out(e) if e else None, "contradictsAudit": r.contradictsAudit,
-                    "contradictionNote": r.contradictionNote, "answeredAt": _iso(r.answeredAt)})
+                    "contradictionNote": r.contradictionNote, "answeredAt": _iso(r.answeredAt),
+                    "reviewStatus": r.reviewStatus, "reviewComment": r.reviewComment})
     return out
 
 
@@ -306,16 +302,19 @@ async def partner_detail(partner_id: str, ctx: EsgCtx = Depends(require_esg(VC, 
     reviews = {}
     if qs:
         for a in (await db.execute(select(M.EsgAuditLog).where(
-            M.EsgAuditLog.partition == ctx.partition, M.EsgAuditLog.action == "QUESTIONNAIRE_REVIEW",
+            M.EsgAuditLog.partition == ctx.partition, M.EsgAuditLog.action.in_(["QUESTIONNAIRE_REVIEW", "QUESTIONNAIRE_ACCEPT"]),
             M.EsgAuditLog.entityId.in_([q.id for q in qs])))).scalars():
-            reviews[a.entityId] = {"by": a.actorLabel, "at": _iso(a.createdAt), "note": (a.detailJson or {}).get("note")}
+            reviews[a.entityId] = {"by": a.actorLabel, "at": _iso(a.createdAt),
+                                   "note": (a.detailJson or {}).get("note") or (a.detailJson or {}).get("comment")}
     q_out = []
     for q in qs:
+        defn = await SS.definition(db, ctx.partition, q.templateCode, q.templateVersion)
         q_out.append({
             "id": q.id, "templateCode": q.templateCode, "status": _q_state(q), "tokenPrefix": q.tokenPrefix,
             "sentBy": names.get(q.sentById), "sentAt": _iso(q.createdAt), "dueDate": _iso(q.dueDate), "respondedAt": _iso(q.respondedAt),
             "expiresAt": _iso(q.expiresAt), "expired": _expired(q), "accessCount": q.accessCount, "review": reviews.get(q.id),
-            "answers": _answers_out(by_q.get(q.id, []), ev),
+            "templateVersion": q.templateVersion, "campaignId": q.campaignId, "submitCount": q.submitCount,
+            "answers": _answers_out(by_q.get(q.id, []), ev, defn),
             "evidence": [_ev_out(e) for e in evidence if e.id in {x.evidenceId for x in by_q.get(q.id, [])}],
         })
     answered = _latest_answered(qs)
@@ -333,7 +332,7 @@ async def partner_detail(partner_id: str, ctx: EsgCtx = Depends(require_esg(VC, 
         })
     contradictions = [{"questionnaireId": r.questionnaireId, "questionCode": r.questionCode,
                        "question": TEMPLATE_BY_CODE.get(r.questionCode, {}).get("text", r.questionCode),
-                       "answer": r.answer, "note": r.contradictionNote} for r in resps if r.contradictsAudit]
+                       "answer": r.answer, "note": r.contradictionNote} for r in resps if r.contradictsAudit and not r.isDraft]
     dq = (await db.execute(select(M.EsgDataQualityIssue).where(
         M.EsgDataQualityIssue.partition == ctx.partition, M.EsgDataQualityIssue.ruleCode == "DQ.SUPPLIER_CONTRADICTION"))).scalars().all()
     dq_for = [{"id": i.id, "status": i.status, "severity": i.severity, "message": i.message}
@@ -394,19 +393,21 @@ async def send_questionnaire(partner_id: str, body: SendIn, request: Request,
 
 class ReviewIn(BaseModel):
     note: str | None = Field(None, max_length=2000)
+    reasonCode: str | None = Field(None, max_length=40)
+    justification: str | None = Field(None, max_length=2000)
 
 
 @router.post("/value-chain/questionnaires/{qid}/review")
 async def review_questionnaire(qid: str, body: ReviewIn, ctx: EsgCtx = Depends(require_esg(VC, VC_MOD)), db: AsyncSession = Depends(get_db)):
+    """Accept the answers: the same acceptance as the supplier review queue, with the same checks."""
     q = await db.get(M.SupplierQuestionnaire, qid)
     if q is None or q.partition != ctx.partition:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Questionnaire not found")
     if q.status != "RESPONDED":
         raise HTTPException(status.HTTP_409_CONFLICT, f"Only a responded questionnaire can be reviewed (this one is {q.status.lower()})")
-    q.status = "REVIEWED"
-    await audit(db, ctx.partition, ctx.user, "QUESTIONNAIRE_REVIEW", "SupplierQuestionnaire", q.id, {"note": body.note})
+    out = await SS.accept(db, ctx, q, body.note, body.reasonCode, body.justification, _now())
     await db.commit()
-    return {"id": q.id, "status": q.status}
+    return {"id": q.id, **out}
 
 
 def _num(r: M.SupplierResponse | None) -> float | None:
@@ -418,7 +419,8 @@ async def value_chain_brsr(fy: str | None = None, ctx: EsgCtx = Depends(require_
     fy, rows = await _partners(db, ctx.partition, fy)
     qmap = await _questionnaires(db, [p.id for p in rows])
     ranks = _rank_map(rows)
-    answered = {p.id: _latest_answered(qmap.get(p.id, [])) for p in rows}
+    answered = {p.id: _latest_answered(qmap.get(p.id, []), accepted_only=True) for p in rows}
+    waiting = {p.id for p in rows if not answered.get(p.id) and _latest_answered(qmap.get(p.id, []))}
     qids = [q.id for q in answered.values() if q]
     resp: dict[str, dict[str, M.SupplierResponse]] = defaultdict(dict)
     for r in (await db.execute(select(M.SupplierResponse).where(M.SupplierResponse.questionnaireId.in_(qids or [""])))).scalars():
@@ -485,11 +487,13 @@ async def value_chain_brsr(fy: str | None = None, ctx: EsgCtx = Depends(require_
                 m["note"] = "No partner response carries this figure — cannot be computed (not shown as 0)."
         return {
             "side": side, "basis": "purchases" if side == "UPSTREAM" else "sales", "partnersTotal": sum(1 for p in rows if p.side == side),
-            "partnersTwoPct": len(ps), "respondents": len(resp_ps), "totalValueInr": total_value, "twoPctValueInr": flagged_value,
+            "partnersTwoPct": len(ps), "respondents": len(resp_ps), "awaitingReview": sum(1 for p in ps if p.id in waiting),
+            "totalValueInr": total_value, "twoPctValueInr": flagged_value,
             "twoPctSharePct": round(flagged_value * 100 / total_value, 2) if total_value else None,
             "metrics": metrics, "contradictions": len(contra),
             "partners": [{"id": p.id, "code": p.code, "name": p.name, "rank": ranks.get(p.id), "sharePct": p.sharePct,
-                          "responded": bool(answered.get(p.id)), "status": _q_state((qmap.get(p.id) or [None])[0]),
+                          "responded": bool(answered.get(p.id)), "awaitingReview": p.id in waiting,
+                          "status": _q_state((qmap.get(p.id) or [None])[0]),
                           "contradiction": any(r.contradictsAudit for r in (resp[answered[p.id].id].values() if answered.get(p.id) else []))}
                          for p in ps],
         }
@@ -506,7 +510,7 @@ async def value_chain_brsr(fy: str | None = None, ctx: EsgCtx = Depends(require_
             "greenCredit": {"partners": green, "reported": sum(1 for g in green if g["reported"]), "total": len(green),
                             "note": "Green credits generated or procured by the top ten value-chain partners (BRSR Core, Principle 6 leadership)."},
             "method": ("Partners ≥ 2% of purchases (upstream) or sales (downstream) for the FY. Aggregates use each partner's latest "
-                       "responded questionnaire; weighted averages are weighted by value of business. Answers contradicted by a site "
+                       "questionnaire whose answers a reviewer accepted; answers still waiting for review are not counted. Weighted averages are weighted by value of business. Answers contradicted by a site "
                        "audit are excluded from conformance counts and listed separately.")}
 
 
@@ -553,7 +557,7 @@ async def portal_get(token: str, db: AsyncSession = Depends(get_db)):
     await db.commit()
     return {
         "company": company, "partnerName": p.name, "fy": p.fyLabel, "status": q.status, "dueDate": _iso(q.dueDate),
-        "respondedAt": _iso(q.respondedAt), "editable": q.status in ("SENT", "RESPONDED"),
+        "respondedAt": _iso(q.respondedAt), "editable": q.status in LEGACY_EDITABLE,
         "questions": [{k: v for k, v in t.items()} for t in TEMPLATE],
         "answers": [_portal_answer(r) for r in answers],
         "previousAnswers": [{"questionCode": r.questionCode, "answer": r.answer, "numericValue": r.numericValue} for r in previous],
@@ -561,6 +565,8 @@ async def portal_get(token: str, db: AsyncSession = Depends(get_db)):
     }
 
 
+# A link sent before the portal can still be answered, and re-answered until review.
+LEGACY_EDITABLE = ("SENT", "IN_PROGRESS", "RESPONDED", "RETURNED")
 ALLOWED_MIME = {"application/pdf", "text/csv", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 
 
@@ -568,7 +574,7 @@ ALLOWED_MIME = {"application/pdf", "text/csv", "application/vnd.openxmlformats-o
 async def portal_evidence(token: str, request: Request, file: UploadFile = File(...), questionCode: str | None = Form(None),
                           db: AsyncSession = Depends(get_db)):
     q, p = await _by_token(db, token)
-    if q.status not in ("SENT", "RESPONDED"):
+    if q.status not in LEGACY_EDITABLE:
         raise HTTPException(status.HTTP_409_CONFLICT, "This questionnaire has been reviewed and can no longer be changed.")
     if questionCode and questionCode not in TEMPLATE_BY_CODE:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unknown question")
@@ -621,7 +627,7 @@ async def _refresh_dq(db: AsyncSession, partition: str) -> dict:
 @router.post("/portal/supplier/{token}/submit")
 async def portal_submit(token: str, body: PortalSubmitIn, request: Request, db: AsyncSession = Depends(get_db)):
     q, p = await _by_token(db, token)
-    if q.status not in ("SENT", "RESPONDED"):
+    if q.status not in LEGACY_EDITABLE:
         raise HTTPException(status.HTTP_409_CONFLICT, "This questionnaire has been reviewed and can no longer be changed.")
     given: dict[str, AnswerIn] = {}
     errors: list[str] = []
@@ -651,36 +657,32 @@ async def portal_submit(token: str, body: PortalSubmitIn, request: Request, db: 
     existing = {r.questionCode: r for r in (await db.execute(select(M.SupplierResponse).where(
         M.SupplierResponse.questionnaireId == q.id))).scalars()}
     now = _now()
-    contradictions = 0
     for code, a in given.items():
         t = TEMPLATE_BY_CODE[code]
         text = (a.answer or "").strip() or None
         num = a.numericValue if t["kind"] in ("number", "percent") else None
-        note = _contradiction(p, code, text)
-        contradictions += 1 if note else 0
         r = existing.pop(code, None)
         if r is None:
             r = M.SupplierResponse(questionnaireId=q.id, questionCode=code)
             db.add(r)
         r.answer, r.numericValue, r.evidenceId = text, num, a.evidenceId
-        r.contradictsAudit, r.contradictionNote, r.answeredAt = bool(note), note, now
+        r.enteredValue, r.enteredUnit = num, t["unit"] if num is not None else None
+        r.answeredAt, r.updatedAt, r.isDraft, r.reviewStatus, r.reviewComment = now, now, False, "PENDING", None
     for r in existing.values():  # answers withdrawn on resubmission
         await db.delete(r)
-    s12 = given.get("S1S2_TCO2E")
-    prev_s3 = p.scope3EmissionsTco2e
-    if s12 is not None and s12.numericValue is not None:
-        p.scope3EmissionsTco2e = round(float(s12.numericValue), 3)
-    q.status, q.respondedAt = "RESPONDED", now
+    q.status, q.respondedAt, q.submittedAt, q.submitCount = "RESPONDED", now, now, (q.submitCount or 0) + 1
+    await db.flush()
+    # The same checks as the portal, the audit cross-check among them. Nothing is used until a reviewer accepts.
+    found = await SS.score(db, q, p, await SS.definition(db, q.partition, q.templateCode, q.templateVersion), now)
     label = f"supplier:{q.tokenPrefix}"
     await audit(db, q.partition, None, "SUPPLIER_RESPONSE_SUBMIT", "SupplierQuestionnaire", q.id,
-                {"partnerId": p.id, "answers": len(given), "contradictions": contradictions, "respondentName": body.respondentName,
-                 "respondentRole": body.respondentRole, "scope3Before": prev_s3, "scope3After": p.scope3EmissionsTco2e,
+                {"partnerId": p.id, "answers": len(given), "contradictions": sum(1 for f in found if f.rule == "AUDIT_CONTRADICTION"),
+                 "flags": [f.rule for f in found], "respondentName": body.respondentName, "respondentRole": body.respondentRole,
                  "ip": client_ip(request)}, actor_label=label)
-    await db.flush()
     await _refresh_dq(db, q.partition)
     await db.commit()
     return {"status": "RESPONDED", "respondedAt": now.isoformat(), "answers": len(given),
-            "message": "Thank you — your answers have been received."}
+            "message": "Thank you — your answers have been received. They are reviewed before they are used."}
 
 
 # ── chemistry ───────────────────────────────────────────────────────────────

@@ -180,7 +180,35 @@ async def outbox(limit: int = 50, ctx: EsgCtx = Depends(ADMIN), db: AsyncSession
     O = P.EsgOutboxEmail
     rows = (await db.execute(select(O).where(O.partition == ctx.partition).order_by(O.createdAt.desc()).limit(min(max(limit, 1), 200)))).scalars().all()
     return {"sending": mail_ready(), "messages": [{"id": r.id, "to": r.toAddress, "template": r.template, "locale": r.locale, "subject": r.subject,
-                                                   "status": r.status, "createdAt": r.createdAt.isoformat()} for r in rows]}
+                                                   "status": r.status, "createdAt": r.createdAt.isoformat(), "sensitive": r.sensitive} for r in rows]}
+
+
+def _shows_links() -> bool:
+    """A held sign-in link would let whoever reads it sign in as the supplier, so its text
+    is shown only on a local demo, where nothing is ever sent."""
+    from app.core.config import get_settings
+    return get_settings().is_local and not mail_ready()
+
+
+@router.get("/admin/outbox/{mid}")
+async def outbox_message(mid: str, ctx: EsgCtx = Depends(ADMIN), db: AsyncSession = Depends(get_db)):
+    r = (await db.execute(select(P.EsgOutboxEmail).where(P.EsgOutboxEmail.id == mid))).scalar_one_or_none()
+    if r is None or r.partition != ctx.partition:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
+    hidden = r.sensitive and not _shows_links()
+    return {"id": r.id, "to": r.toAddress, "template": r.template, "locale": r.locale, "subject": r.subject, "status": r.status,
+            "createdAt": r.createdAt.isoformat(), "sentAt": r.sentAt.isoformat() if r.sentAt else None, "headers": r.headersJson or {},
+            "body": "(This message carries a sign-in link, so its text is not shown.)" if hidden else r.body, "hidden": hidden,
+            "ref": {"kind": r.refKind, "id": r.refId}}
+
+
+@router.get("/admin/sms")
+async def sms_outbox(limit: int = 50, ctx: EsgCtx = Depends(ADMIN), db: AsyncSession = Depends(get_db)):
+    from ..models_supplier import EsgOutboxSms as X
+    rows = (await db.execute(select(X).where(X.partition == ctx.partition).order_by(X.createdAt.desc()).limit(min(max(limit, 1), 200)))).scalars().all()
+    show = _shows_links()
+    return {"messages": [{"id": r.id, "to": f"{'•' * max(len(r.toNumber) - 4, 0)}{r.toNumber[-4:]}", "template": r.template,
+                          "status": r.status, "createdAt": r.createdAt.isoformat(), "body": r.body if show else None} for r in rows]}
 
 
 # ── notifications ───────────────────────────────────────────────────────────

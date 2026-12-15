@@ -556,6 +556,23 @@ class SupplierQuestionnaire(TenantScoped, Base, IdMixin, TimestampMixin):
     respondedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expiresAt: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     accessCount: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Supplier portal (WS7, migration 0101). Statuses: see models_supplier.
+    templateVersion: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    campaignId: Mapped[str | None] = mapped_column(String, index=True)
+    contactId: Mapped[str | None] = mapped_column(String)  # who submitted it
+    openedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    startedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    submittedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    submitCount: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    attestName: Mapped[str | None] = mapped_column(String)
+    attestDesignation: Mapped[str | None] = mapped_column(String)
+    attestedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attestIp: Mapped[str | None] = mapped_column(String)
+    reviewedById: Mapped[str | None] = mapped_column(String)
+    reviewedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewNote: Mapped[str | None] = mapped_column(Text)
+    lastReminderAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    escalatedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SupplierResponse(Base, IdMixin):
@@ -569,6 +586,17 @@ class SupplierResponse(Base, IdMixin):
     contradictsAudit: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     contradictionNote: Mapped[str | None] = mapped_column(Text)
     answeredAt: Mapped[datetime] = _ts()
+    # Supplier portal (WS7, migration 0101). ``numericValue`` is in the question's
+    # canonical unit; ``enteredValue`` and ``enteredUnit`` are what the supplier typed.
+    enteredValue: Mapped[float | None] = mapped_column(Float)
+    enteredUnit: Mapped[str | None] = mapped_column(String)
+    prefillSource: Mapped[str | None] = mapped_column(String)  # LAST_YEAR | HIGG_FEM … when the supplier kept an offered figure
+    isDraft: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    reviewStatus: Mapped[str | None] = mapped_column(String)  # PENDING|ACCEPTED|RETURNED
+    reviewComment: Mapped[str | None] = mapped_column(Text)
+    reviewedById: Mapped[str | None] = mapped_column(String)
+    reviewedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updatedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 # ── apparel chemistry ───────────────────────────────────────────────────────

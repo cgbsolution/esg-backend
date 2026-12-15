@@ -115,6 +115,9 @@ class EsgOutboxEmail(TenantScoped, Base, IdMixin):
     scheduledFor: Mapped[datetime] = _ts()
     sentAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     createdAt: Mapped[datetime] = _ts()
+    headersJson: Mapped[dict | None] = mapped_column(JSON)  # e.g. List-Unsubscribe
+    # Holds a sign-in link: the body is blanked once the message has gone.
+    sensitive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
 
 class EsgParameter(TenantScoped, Base, IdMixin, TimestampMixin):

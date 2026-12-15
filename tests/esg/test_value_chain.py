@@ -138,8 +138,12 @@ def test_portal_never_leaks_other_partners_or_internal_data(client):
     assert next(x for x in det["questionnaires"] if x["id"] == q["id"])["accessCount"] >= 2
 
 
-def test_portal_submit_with_evidence_and_review(client):
+def test_portal_submit_with_evidence(client):
+    """Submitting checks the answers and leaves the partner's figures alone. Review and what it
+    applies are tested in test_supplier_portal (rolled back), because accepting a figure for an
+    issued year asks for a restatement and this suite runs against a shared database."""
     p = by_rank(partners(client), 11)
+    before = client.get(f"/api/esg/value-chain/partners/{p['id']}", headers=auth(client, PROC)).json()["partner"]["supplierScope3Tco2e"]
     q = send(client, p["id"])
     tok = q["token"]
     r = client.post(f"/api/esg/portal/supplier/{tok}/evidence", data={"questionCode": "WASTEWATER_COMPLIANT"},
@@ -161,13 +165,10 @@ def test_portal_submit_with_evidence_and_review(client):
     assert qd["status"] == "RESPONDED"
     ww = next(a for a in qd["answers"] if a["questionCode"] == "WASTEWATER_COMPLIANT")
     assert ww["evidence"]["id"] == ev and ww["contradictsAudit"] is False  # this partner's audit conforms
-    assert det["partner"]["supplierScope3Tco2e"] == 1234.5
-    # review, then the link is read-only
-    r = client.post(f"/api/esg/value-chain/questionnaires/{q['id']}/review", headers=auth(client, PROC), json={"note": "ok"})
-    assert r.status_code == 200 and r.json()["status"] == "REVIEWED"
-    assert client.post(f"/api/esg/value-chain/questionnaires/{q['id']}/review", headers=auth(client, PROC), json={}).status_code == 409
-    assert client.post(f"/api/esg/portal/supplier/{tok}/submit", json={"answers": ANSWERS_OK}).status_code == 409
-    assert client.get(f"/api/esg/portal/supplier/{tok}").json()["editable"] is False
+    assert {a["reviewStatus"] for a in qd["answers"]} == {"PENDING"}
+    assert det["partner"]["supplierScope3Tco2e"] == before, "nothing a supplier sends is used before review"
+    # until review the supplier may still correct and resubmit
+    assert client.get(f"/api/esg/portal/supplier/{tok}").json()["editable"] is True
 
 
 def test_contradiction_detection_and_dq(client):
@@ -203,11 +204,13 @@ def test_value_chain_brsr(client):
     assert r.status_code == 200
     d = r.json()
     up = d["upstream"]
-    assert up["partnersTwoPct"] == 10 and up["respondents"] >= 8
+    # accepted answers only: the seed accepts four of the eight answered, four wait for review
+    assert up["partnersTwoPct"] == 10 and up["respondents"] >= 4 and up["respondents"] + up["awaitingReview"] >= 8
     m = {x["code"]: x for x in up["metrics"]}
-    assert m["VC.COVERAGE_COUNT_PCT"]["value"] >= 80
+    assert m["VC.COVERAGE_COUNT_PCT"]["value"] >= 40
     assert m["VC.RENEWABLE_PCT"]["computable"] and m["VC.RENEWABLE_PCT"]["unit"] == "%"
-    assert up["contradictions"] >= 1
+    assert 0 <= up["contradictions"] <= up["respondents"]
+    assert "accepted" in d["method"]
     assert d["greenCredit"]["total"] == 10 and d["greenCredit"]["reported"] >= 1
     assert d["downstream"]["partnersTwoPct"] == 0
 

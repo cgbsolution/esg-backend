@@ -49,10 +49,12 @@ def tell(db: AsyncSession, partition: str, users: list[User], kind: str, title: 
 
 
 async def email(db: AsyncSession, partition: str, to: str, template: str, subject: str, body: str, *, locale: str = "en",
-                ref: tuple[str, str] | None = None, dedupe: str | None = None, when: datetime | None = None) -> bool:
-    """Queue one email. False when the same ``dedupe`` key was queued before."""
+                ref: tuple[str, str] | None = None, dedupe: str | None = None, when: datetime | None = None,
+                headers: dict[str, str] | None = None, sensitive: bool = False) -> bool:
+    """Queue one email. False when the same ``dedupe`` key was queued before.
+    ``sensitive`` marks a message that carries a sign-in link: its body is blanked once sent."""
     v = dict(partition=partition, toAddress=to, template=template, subject=subject, body=body, locale=locale, dedupeKey=dedupe,
-             refKind=ref[0] if ref else None, refId=ref[1] if ref else None)
+             refKind=ref[0] if ref else None, refId=ref[1] if ref else None, headersJson=headers or None, sensitive=sensitive)
     if when:
         v["scheduledFor"] = when
     res = await db.execute(insert(EsgOutboxEmail.__table__).values(id=gen_id(), status="HELD", **v).on_conflict_do_nothing(index_elements=["dedupeKey"])
@@ -82,10 +84,15 @@ async def send_outbox(db: AsyncSession, now: datetime, payload: dict) -> dict:
     for r in rows:
         m = EmailMessage()
         m["From"], m["To"], m["Subject"] = os.environ["ESG_MAIL_FROM"], r.toAddress, r.subject
+        for k, v in (r.headersJson or {}).items():
+            if k in ("List-Unsubscribe", "List-Unsubscribe-Post", "Auto-Submitted"):
+                m[k] = v
         m.set_content(r.body)
         try:
             await asyncio.to_thread(_send, [m])
             r.status, r.sentAt, r.error = "SENT", now, None
+            if r.sensitive:  # a sign-in link is not kept once it has gone
+                r.body = "(sign-in link removed after sending)"
         except (smtplib.SMTPException, OSError) as e:
             r.status, r.error = "FAILED", type(e).__name__
     return {"sent": sum(r.status == "SENT" for r in rows), "failed": sum(r.status == "FAILED" for r in rows)}
