@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_db
+from app.esg.committed import committed
 from .. import models as M
 from ..access import EsgCtx, audit, require_esg
 from ..ai.client import AiError
@@ -70,6 +71,7 @@ class SettingsIn(BaseModel):
 
 
 @router.put("/settings")
+@committed
 async def put_settings(body: SettingsIn, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     _admin(ctx)
     before = S.portal_settings(ctx.setting)
@@ -103,6 +105,7 @@ class ContactIn(BaseModel):
 
 
 @router.post("/contacts")
+@committed
 async def add_contact(body: ContactIn, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     exists = (await db.execute(select(func.count()).select_from(M.ValueChainPartner).where(
         M.ValueChainPartner.partition == ctx.partition, M.ValueChainPartner.code == body.partnerCode))).scalar_one()
@@ -131,6 +134,7 @@ class ContactPatch(BaseModel):
 
 
 @router.patch("/contacts/{cid}")
+@committed
 async def edit_contact(cid: str, body: ContactPatch, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     c = (await db.execute(select(EsgSupplierContact).where(EsgSupplierContact.id == cid))).scalar_one_or_none()
     if c is None or c.partition != ctx.partition:
@@ -232,6 +236,7 @@ async def preview(body: CampaignIn, ctx: EsgCtx = Depends(vc()), db: AsyncSessio
 
 
 @router.post("/campaigns")
+@committed
 async def create_campaign(body: CampaignIn, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     version, partners = await _check(db, ctx, body)
     f = body.filter.model_dump(exclude_none=True)
@@ -264,6 +269,7 @@ async def campaign(cid: str, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Dep
 
 
 @router.post("/campaigns/{cid}/launch")
+@committed
 async def launch(cid: str, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     c = await _cam(db, ctx, cid)
     if c.status != C_DRAFT:
@@ -272,6 +278,7 @@ async def launch(cid: str, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depen
 
 
 @router.post("/campaigns/{cid}/close")
+@committed
 async def close(cid: str, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     c = await _cam(db, ctx, cid)
     if c.status == C_CLOSED:
@@ -287,6 +294,7 @@ class RemindIn(BaseModel):
 
 
 @router.post("/campaigns/{cid}/remind")
+@committed
 async def remind_now(cid: str, body: RemindIn, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     """A reminder now, to everyone not yet submitted (or the ones chosen). Once per questionnaire a day."""
     c = await _cam(db, ctx, cid)
@@ -344,6 +352,7 @@ class TemplateIn(BaseModel):
 
 
 @router.post("/templates/{code}")
+@committed
 async def new_version(code: str, body: TemplateIn, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     """A new draft version. Published versions never change: answers keep the version they were given against."""
     _admin(ctx)
@@ -364,6 +373,7 @@ async def new_version(code: str, body: TemplateIn, ctx: EsgCtx = Depends(vc()), 
 
 
 @router.post("/templates/{code}/{version}/publish")
+@committed
 async def publish(code: str, version: int, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     _admin(ctx)
     t = await S.template_row(db, ctx.partition, code, version)
@@ -379,6 +389,7 @@ async def publish(code: str, version: int, ctx: EsgCtx = Depends(vc()), db: Asyn
 
 
 @router.post("/templates/{code}/{version}/retire")
+@committed
 async def retire(code: str, version: int, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     _admin(ctx)
     t = await S.template_row(db, ctx.partition, code, version)
@@ -423,6 +434,7 @@ class TranslationIn(BaseModel):
 
 
 @router.put("/translations")
+@committed
 async def save_translation(body: TranslationIn, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     """A person's translation, or their check of a machine draft: stored as REVIEWED."""
     _admin(ctx)
@@ -450,6 +462,7 @@ class DraftIn(BaseModel):
 
 
 @router.post("/translations/draft")
+@committed
 async def draft_translations(body: DraftIn, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     _admin(ctx)
     defn = await S.definition(db, ctx.partition, body.code, body.version)
@@ -551,6 +564,7 @@ class ReturnIn(BaseModel):
 
 
 @router.post("/review/{qid}/return")
+@committed
 async def return_(qid: str, body: ReturnIn, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     q = await _q(db, ctx, qid)
     return await S.return_fields(db, ctx, q, [f.model_dump() for f in body.fields], body.message, _now())
@@ -563,6 +577,7 @@ class AcceptIn(BaseModel):
 
 
 @router.post("/review/{qid}/accept")
+@committed
 async def accept(qid: str, body: AcceptIn, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     q = await _q(db, ctx, qid)
     return await S.accept(db, ctx, q, body.comment, body.reasonCode, body.justification, _now())

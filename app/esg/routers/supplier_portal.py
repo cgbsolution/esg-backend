@@ -25,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_db
+from app.esg.committed import committed
 from app.services.modules import is_enabled_for_plant
 
 from .. import models as M
@@ -116,6 +117,7 @@ class RequestIn(BaseModel):
 
 
 @router.post("/auth/request")
+@committed
 async def request_link(body: RequestIn, request: Request, db: AsyncSession = Depends(get_db)):
     """Always the same answer, so the form does not tell who is a contact."""
     now, ip, email = _now(), supplier_ip(request), body.email.strip().lower()
@@ -134,6 +136,7 @@ class ConsumeIn(BaseModel):
 
 
 @router.post("/auth/consume")
+@committed
 async def consume(body: ConsumeIn, request: Request, db: AsyncSession = Depends(get_db)):
     now, ip = _now(), supplier_ip(request)
     signed = await auth.consume(db, body.token, now, ip, request.headers.get("user-agent"), otp_on=False)
@@ -167,6 +170,7 @@ class OtpIn(BaseModel):
 
 
 @router.post("/auth/otp")
+@committed
 async def otp(body: OtpIn, request: Request, db: AsyncSession = Depends(get_db)):
     s, c = await _who(request, db, pending_otp=True)
     try:
@@ -177,6 +181,7 @@ async def otp(body: OtpIn, request: Request, db: AsyncSession = Depends(get_db))
 
 
 @router.post("/auth/otp/resend")
+@committed
 async def otp_resend(request: Request, db: AsyncSession = Depends(get_db)):
     s, c = await _who(request, db, pending_otp=True)
     now = _now()
@@ -189,6 +194,7 @@ async def otp_resend(request: Request, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/auth/logout")
+@committed
 async def logout(request: Request, db: AsyncSession = Depends(get_db)):
     try:
         s, _ = await auth.session_of(db, request.headers.get(auth.HEADER), _now(), allow_pending_otp=True)
@@ -235,6 +241,7 @@ class MeIn(BaseModel):
 
 
 @router.patch("/me")
+@committed
 async def update_me(body: MeIn, request: Request, db: AsyncSession = Depends(get_db)):
     _, c = await _who(request, db)
     if body.locale:
@@ -309,6 +316,7 @@ class SaveIn(BaseModel):
 
 
 @router.put("/requests/{qid}/answers")
+@committed
 async def save_answers(qid: str, body: SaveIn, request: Request, db: AsyncSession = Depends(get_db)):
     _, c = await _who(request, db)
     q, p = await _mine(db, c, qid)
@@ -322,6 +330,7 @@ async def save_answers(qid: str, body: SaveIn, request: Request, db: AsyncSessio
 
 
 @router.post("/requests/{qid}/evidence")
+@committed
 async def upload(qid: str, request: Request, file: UploadFile = File(...), questionCode: str | None = Form(None),
                  db: AsyncSession = Depends(get_db)):
     _, c = await _who(request, db)
@@ -359,6 +368,7 @@ class SubmitIn(BaseModel):
 
 
 @router.post("/requests/{qid}/submit")
+@committed
 async def submit(qid: str, body: SubmitIn, request: Request, db: AsyncSession = Depends(get_db)):
     _, c = await _who(request, db)
     q, p = await _mine(db, c, qid)
@@ -388,6 +398,7 @@ class OptOutIn(BaseModel):
 
 
 @router.post("/reminders")
+@committed
 async def reminders_off(body: OptOutIn, db: AsyncSession = Depends(get_db)):
     if not auth.optout_ok(body.c, body.s):
         raise _nf()
