@@ -7,5 +7,7 @@ from . import models_platform as _platform
 from . import models_connectors as _connectors
 from . import models_intake as _intake
 from . import models_quality as _quality
+from . import models_scope3 as _scope3
 
-ALL_TABLES = [*_core.ESG_TABLES, *_platform.PLATFORM_TABLES, *_quality.QUALITY_TABLES, *_intake.INTAKE_TABLES, *_connectors.CONNECTOR_TABLES]
+ALL_TABLES = [*_core.ESG_TABLES, *_platform.PLATFORM_TABLES, *_quality.QUALITY_TABLES, *_intake.INTAKE_TABLES, *_connectors.CONNECTOR_TABLES,
+              *_scope3.SCOPE3_TABLES]

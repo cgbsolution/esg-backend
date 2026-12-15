@@ -80,6 +80,7 @@ class EsgTenantSetting(TenantScoped, Base, IdMixin, TimestampMixin):
     fyStartMonth: Mapped[int] = mapped_column(Integer, nullable=False, default=4, server_default="4")
     displayJson: Mapped[dict | None] = mapped_column(JSON)  # overrides of formatting.DISPLAY_DEFAULTS
     xbrlEntryPoint: Mapped[str | None] = mapped_column(String)
+    gwpSet: Mapped[str] = mapped_column(String, nullable=False, default="AR5", server_default="AR5")  # AR5|AR6, for factors given per gas
 
 
 class EsgSiteProfile(TenantScoped, Base, IdMixin, TimestampMixin):
@@ -383,6 +384,9 @@ class EsgDisclosureFlag(TenantScoped, Base, IdMixin):
     beforeValue: Mapped[float | None] = mapped_column(Float)
     afterValue: Mapped[float | None] = mapped_column(Float)
     createdAt: Mapped[datetime] = _ts()
+    # A factor or GWP change waits for a restatement run; that run resolves it.
+    resolvedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolvedRunId: Mapped[str | None] = mapped_column(String)
 
 
 # ── data quality ────────────────────────────────────────────────────────────

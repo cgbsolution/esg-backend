@@ -36,7 +36,7 @@ from .. import models as M
 from ..access import EsgCtx, audit, fy_bounds, fy_of, require_esg
 from ..ai.client import AiError, drafting
 from ..ai_provider import Fact, get_provider, validate_citations
-from ..calc import run_calculation
+from ..calc import RestatementRequired, run_calculation
 from ..catalog import METRIC_BY_CODE, METRICS, RESULTS
 from ..common import result_label, site_map, user_names
 from ..frameworks import NARRATIVE_SLOTS
@@ -1322,9 +1322,14 @@ async def import_batch(bid: str, ctx: EsgCtx = Depends(IMPORT), db: AsyncSession
     run_info = None
     if imported:
         all_fys = await _all_fys(db, ctx.partition)
-        run, _res, ih, oh = await run_calculation(db, ctx.partition, all_fys, ctx.user.id, title=f"Calculation after the legacy import of {b.fileName}")
-        await audit(db, ctx.partition, ctx.user, "CALC_RUN", "EsgCalculationRun", run.id, {"fys": all_fys, "outputsHash": oh, "trigger": "MIGRATION"})
-        run_info = {"runId": run.id, "inputsHash": ih, "outputsHash": oh, "fys": all_fys}
+        try:
+            run, _res, ih, oh = await run_calculation(db, ctx.partition, all_fys, ctx.user.id, title=f"Calculation after the legacy import of {b.fileName}")
+        except RestatementRequired as e:
+            # the records are in; the calculation waits for the restatement run a factor change asked for
+            run_info = {"runId": None, "skipped": str(e), "fys": e.fys}
+        else:
+            await audit(db, ctx.partition, ctx.user, "CALC_RUN", "EsgCalculationRun", run.id, {"fys": all_fys, "outputsHash": oh, "trigger": "MIGRATION"})
+            run_info = {"runId": run.id, "inputsHash": ih, "outputsHash": oh, "fys": all_fys}
     await db.commit()
     await db.refresh(b)
     return {"batch": await _batch_out(db, b), "imported": imported, "unchanged": unchanged, "refusedLocked": refused,
