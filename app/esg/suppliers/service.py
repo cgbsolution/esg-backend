@@ -40,8 +40,6 @@ UTC = timezone.utc
 OPEN_STATES = (Q_SENT, Q_IN_PROGRESS, Q_RETURNED)
 ANSWERED = (Q_SUBMITTED, Q_ACCEPTED)
 MIN_JUSTIFICATION = 20
-CATEGORY_RESULT = {"FABRIC_MILL": "GHG_S3_C1", "YARN": "GHG_S3_C1", "ELASTIC_TRIMS": "GHG_S3_C1", "PACKAGING": "GHG_S3_C1",
-                   "LOGISTICS": "GHG_S3_C4"}
 DEFAULT_SETTINGS = {"otp": False, "scorecard": True, "machineTranslations": True}
 
 
@@ -436,20 +434,19 @@ async def _apply_supplier_total(db: AsyncSession, ctx: EsgCtx, q: M.SupplierQues
     before = p.scope3EmissionsTco2e
     if before == value:
         return {"before": before, "after": value, "changed": False}
+    # The figures before and after the change are compared the way a factor change is: a year already
+    # closed gets a SCOPE3_DATA flag on each figure that moves, and waits for a restatement run.
+    from ..calc import run_calculation
+    from ..routers.scope3 import flag_around  # a service loads a router module only when it needs it
+    _, prior, _, _ = await run_calculation(db, q.partition, [p.fyLabel], ctx.user.id, persist=False)
     p.scope3EmissionsTco2e = value
+    await db.flush()
+    diff, flagged = await flag_around(db, ctx, [p.fyLabel], prior, "SCOPE3_DATA", q.id)
     await audit(db, q.partition, ctx.user, "SUPPLIER_SCOPE3_SET", "ValueChainPartner", p.id,
-                {"questionnaireId": q.id, "fy": p.fyLabel, "allocatedBy": "share of output" if share and share.numericValue is not None else "whole total"},
+                {"questionnaireId": q.id, "fy": p.fyLabel, "allocatedBy": "share of output" if share and share.numericValue is not None else "whole total",
+                 "resultsChanged": len(diff), "flagged": flagged},
                 before={"scope3EmissionsTco2e": before}, after={"scope3EmissionsTco2e": value})
-    # A year with issued results needs a restatement to take the new figure in.
-    issued = (await db.execute(select(M.EsgCalcResult.id).join(M.EsgCalculationRun, M.EsgCalculationRun.id == M.EsgCalcResult.runId).where(
-        M.EsgCalculationRun.partition == q.partition, M.EsgCalculationRun.kind.in_(["FINAL", "RESTATEMENT"]),
-        M.EsgCalcResult.fy == p.fyLabel).limit(1))).scalar_one_or_none()
-    flagged = False
-    if issued:
-        db.add(M.EsgDisclosureFlag(partition=q.partition, fy=p.fyLabel, resultCode=CATEGORY_RESULT.get(p.category, "GHG_S3_TOTAL"),
-                                   reason="FACTOR_CHANGE", refId=q.id, beforeValue=before, afterValue=value))
-        flagged = True
-    return {"before": before, "after": value, "changed": True, "restatementNeeded": flagged}
+    return {"before": before, "after": value, "changed": True, "resultsChanged": len(diff), "restatementNeeded": flagged > 0}
 
 
 def state_label(q: M.SupplierQuestionnaire) -> str:

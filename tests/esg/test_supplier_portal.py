@@ -220,8 +220,13 @@ async def test_campaign_to_accepted_answers(api):
     assert out["status"] == "REVIEWED" and out["scope3"]["after"] == pytest.approx(493.8) and out["scope3"]["restatementNeeded"]
     db = await fresh(api)
     assert (await db.get(M.ValueChainPartner, p["id"])).scope3EmissionsTco2e == pytest.approx(493.8)
-    flag = (await db.execute(select(M.EsgDisclosureFlag).where(M.EsgDisclosureFlag.refId == qid))).scalar_one()
-    assert flag.reason == "FACTOR_CHANGE" and flag.resultCode == "GHG_S3_C1" and flag.afterValue == pytest.approx(493.8)
+    # each issued figure the new total moves is flagged the way a factor change is, and waits for a restatement
+    flags = (await db.execute(select(M.EsgDisclosureFlag).where(M.EsgDisclosureFlag.refId == qid))).scalars().all()
+    c1 = next(f for f in flags if f.resultCode == "GHG_S3_C1")
+    assert {f.reason for f in flags} == {"SCOPE3_DATA"} and c1.fy == "FY 2025-26" and c1.afterValue != c1.beforeValue
+    assert {f.resultCode for f in flags} >= {"GHG_S3_C1", "GHG_S3_TOTAL"} and out["scope3"]["resultsChanged"] >= len(flags)
+    pending = (await api.get("/api/esg/calc/pending")).json()
+    assert pending["restatementRequired"] and any(c["reason"] == "SCOPE3_DATA" and c["refId"] == qid for c in pending["changes"])
     log = (await db.execute(select(EsgAuditLog).where(EsgAuditLog.entityId == p["id"], EsgAuditLog.action == "SUPPLIER_SCOPE3_SET"))).scalar_one()
     assert log.beforeJson == {"scope3EmissionsTco2e": None} and log.afterJson == {"scope3EmissionsTco2e": pytest.approx(493.8)}
     me = await api.get("/api/esg/portal/sp/me", headers={H: (await sign_in(api, await new_link(api, email)))["session"]})
