@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
@@ -40,6 +40,7 @@ from .reporting import _default_fy
 # result rows without the large lineage arrays
 _LIGHT = (defer(M.EsgCalcResult.inputRecordIds), defer(M.EsgCalcResult.factorIds))
 
+FY_PATTERN = r"^FY \d{4}-\d{2}$"
 router = APIRouter(prefix="/api/esg", tags=["esg-dashboards"])
 
 # (resultCode, short label, better when)
@@ -133,10 +134,12 @@ async def _close_summary(db: AsyncSession, partition: str) -> dict | None:
 
 
 @router.get("/dashboard/board")
-async def board(fy: str | None = None, ctx: EsgCtx = Depends(require_esg(None)), db: AsyncSession = Depends(get_db)):
+async def board(fy: str | None = None, compare: str | None = Query(None, pattern=FY_PATTERN),
+                ctx: EsgCtx = Depends(require_esg(None)), db: AsyncSession = Depends(get_db)):
     _need_dash(ctx)
     fy = fy or await _default_fy(db, ctx.partition)
-    prev = _prev_fy(fy)
+    # The year to compare with is chosen on the page; the year before is the default.
+    prev = compare if compare and compare != fy else _prev_fy(fy)
     run_ids = await runs_for_fys(db, ctx.partition, [fy, prev])
     run_id = run_ids.get(fy)
     res = await _entity_results(db, run_ids, [c for c, _, _ in BOARD_KPIS])
@@ -167,7 +170,8 @@ async def board(fy: str | None = None, ctx: EsgCtx = Depends(require_esg(None)),
 
 
 @router.get("/dashboard/plant")
-async def plant(plantId: str | None = None, fy: str | None = None, ctx: EsgCtx = Depends(require_esg(None)),
+async def plant(plantId: str | None = None, fy: str | None = None, compare: str | None = Query(None, pattern=FY_PATTERN),
+                ctx: EsgCtx = Depends(require_esg(None)),
                 db: AsyncSession = Depends(get_db)):
     _need_dash(ctx)
     sm = await site_map(db, ctx.partition)
@@ -183,7 +187,7 @@ async def plant(plantId: str | None = None, fy: str | None = None, ctx: EsgCtx =
     if site is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Site not found")
     fy = fy or await _default_fy(db, ctx.partition)
-    prev = _prev_fy(fy)
+    prev = compare if compare and compare != fy else _prev_fy(fy)
     run_ids = await runs_for_fys(db, ctx.partition, [fy, prev])
     codes = [c for c, _ in PLANT_SERIES]
     totals, monthly = {}, {}

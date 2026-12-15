@@ -99,5 +99,5 @@ async def demo_accounts(db: AsyncSession = Depends(get_db)):
             of_role = [u for u in users if u.role == role]
             if of_role:
                 u = next((u for u in of_role if ".s01@" in u.email and role != "ESG_EXECUTIVE"), of_role[0])
-                out.append({"email": u.email, "name": u.name, "role": roles.get(role, role), "does": does, "company": s.shortName or s.companyName})
+                out.append({"email": u.email, "name": u.name, "role": roles.get(role, role), "does": does, "company": s.companyName})
     return out

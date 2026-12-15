@@ -132,6 +132,7 @@ class EsgMetricDefinition(Base, IdMixin, TimestampMixin):
     name: Mapped[str] = mapped_column(String, nullable=False)
     nameHi: Mapped[str | None] = mapped_column(String)
     nameKn: Mapped[str | None] = mapped_column(String)
+    nameTa: Mapped[str | None] = mapped_column(String)
     unit: Mapped[str] = mapped_column(String, nullable=False)  # canonical unit
     dimension: Mapped[str] = mapped_column(String, nullable=False)  # ENV|SOCIAL|GOV|ECON
     category: Mapped[str] = mapped_column(String, nullable=False)  # ENERGY|WATER|WASTE|FUEL|HR|SAFETY|FINANCE|...

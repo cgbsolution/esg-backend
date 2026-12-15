@@ -16,7 +16,7 @@ from app.core.deps import get_db
 from app.models.user import User
 
 from .. import models as M
-from ..access import EsgCtx, assert_period_open, audit, client_ip, fy_of, get_period, need_site, require_esg
+from ..access import EsgCtx, assert_period_open, audit, client_ip, fy_bounds, fy_of, get_period, need_site, require_esg
 from ..ai.client import AiError, drafting
 from ..ai_provider import get_provider
 from ..calc import FSet, diff_totals, run_calculation
@@ -159,6 +159,7 @@ def _task_out(t: M.EsgDataTask, sites: dict, names: dict, last: M.EsgActivityRec
     return {"id": t.id, "plantId": t.plantId, "siteCode": sites.get(t.plantId, {}).get("code"), "siteName": sites.get(t.plantId, {}).get("name"),
             "periodMonth": t.periodMonth.isoformat(), "periodLabel": month_label(t.periodMonth), "metricCode": t.metricCode,
             "metricName": meta.get("name"), "metricNameHi": meta.get("nameHi"), "metricNameKn": meta.get("nameKn"),
+            "metricNameTa": meta.get("nameTa"),
             "unit": meta.get("unit"), "category": meta.get("category"), "evidenceRequired": meta.get("evidenceRequired"),
             "sortOrder": meta.get("sortOrder"), "dueDate": t.dueDate.isoformat(), "status": t.status, "assigneeId": t.assigneeId,
             "assigneeName": names.get(t.assigneeId), "checkerId": t.checkerId, "checkerName": names.get(t.checkerId),
@@ -581,11 +582,14 @@ def _issue_out(i: M.EsgDataQualityIssue, sites: dict, names: dict) -> dict:
 
 
 @router.get("/dq/issues")
-async def dq_issues(month: str | None = None, plantId: str | None = None, severity: str | None = None, state: str | None = None,
-                    ctx: EsgCtx = Depends(require_esg("ESG.READ")), db: AsyncSession = Depends(get_db)):
+async def dq_issues(month: str | None = None, fy: str | None = None, plantId: str | None = None, severity: str | None = None,
+                    state: str | None = None, ctx: EsgCtx = Depends(require_esg("ESG.READ")), db: AsyncSession = Depends(get_db)):
     q = select(M.EsgDataQualityIssue).where(M.EsgDataQualityIssue.partition == ctx.partition)
     if month:
         q = q.where(M.EsgDataQualityIssue.periodMonth == parse_month(month))
+    elif fy:
+        start, end = fy_bounds(fy)
+        q = q.where(M.EsgDataQualityIssue.periodMonth >= start, M.EsgDataQualityIssue.periodMonth <= end)
     if plantId:
         q = q.where(M.EsgDataQualityIssue.plantId == plantId)
     if severity:

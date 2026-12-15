@@ -98,11 +98,49 @@ _M = [
     ("S3_C12_PRODUCT_T", "Product sold (end-of-life mass)", "t", "ENV", "SCOPE3", "ANNUAL", "CORPORATE", "FINANCE", False, 169, None, None),
 ]
 
+# Tamil names for the metrics plant contributors enter. Machine-drafted, like the
+# Hindi and Kannada names above, and flagged for native-speaker review before go-live.
+NAME_TA = {
+    "ELEC_GRID_KWH": "கிரிட் மின்சாரம்",
+    "ELEC_SOLAR_KWH": "கூரை சூரிய மின் உற்பத்தி",
+    "ELEC_PPA_KWH": "பசுமை மின்சாரம் (PPA)",
+    "DG_DIESEL_L": "டிஜி செட்டுக்கான டீசல்",
+    "DG_RUN_HOURS": "டிஜி செட் இயங்கிய மணிநேரம்",
+    "LPG_KG": "எல்பிஜி",
+    "PNG_SCM": "குழாய் இயற்கை எரிவாயு",
+    "FURNACE_OIL_L": "ஃபர்னஸ் ஆயில்",
+    "REFRIGERANT_KG": "குளிர்பதன வாயு நிரப்புதல்",
+    "WATER_BOREWELL_KL": "நீர் எடுப்பு — ஆழ்துளைக் கிணறு",
+    "WATER_MUNICIPAL_KL": "நீர் எடுப்பு — நகராட்சி",
+    "WATER_TANKER_KL": "நீர் எடுப்பு — டேங்கர்",
+    "WATER_RAINWATER_KL": "சேகரித்துப் பயன்படுத்திய மழைநீர்",
+    "WATER_DISCHARGE_KL": "வெளியேற்றிய நீர் (சுத்திகரிக்கப்பட்டது)",
+    "WATER_ZLD_RECOVERED_KL": "ZLD மூலம் மீட்டு மறுபயன்படுத்திய நீர்",
+    "WASTE_FABRIC_T": "துணி வெட்டுக் கழிவு",
+    "WASTE_PACKAGING_T": "பேக்கேஜிங் கழிவு",
+    "WASTE_ETP_SLUDGE_T": "ETP கசடு",
+    "WASTE_EWASTE_T": "மின்னணுக் கழிவு",
+    "WASTE_HAZARDOUS_T": "பிற அபாயகரமான கழிவு",
+    "WASTE_RECYCLED_T": "மறுசுழற்சிக்கு அனுப்பிய கழிவு",
+    "WASTE_COPROCESSED_T": "இணைச் செயலாக்கத்துக்கு அனுப்பிய கழிவு",
+    "WASTE_LANDFILL_T": "நிலநிரப்புக்குச் சென்ற கழிவு",
+    "WASTE_INCINERATED_T": "எரிக்கப்பட்ட கழிவு",
+    "EPR_PLASTIC_T": "சந்தையில் விடப்பட்ட EPR பிளாஸ்டிக் பேக்கேஜிங்",
+    "PRODUCTION_PIECES": "உற்பத்தி (துண்டுகள்)",
+    "MANHOURS_H": "வேலை நேரம் (மனித மணிநேரம்)",
+    "LTI_COUNT": "வேலை நேர இழப்புக் காயங்கள்",
+    "RECORDABLE_COUNT": "பதிவு செய்ய வேண்டிய காயங்கள்",
+    "FATALITY_COUNT": "உயிரிழப்புகள்",
+    "PERM_DISABILITY_COUNT": "நிரந்தர இயலாமைகள்",
+    "NEAR_MISS_COUNT": "பதிவான நூலிழை விபத்துகள் (நியர் மிஸ்)",
+    "TRAINING_HOURS_H": "வழங்கிய பயிற்சி மணிநேரம்",
+}
+
 METRICS = [
     {
         "code": c, "name": n, "unit": u, "dimension": d, "category": cat, "frequency": f,
         "siteScope": ss, "ownerFunction": of, "evidenceRequired": ev, "sortOrder": so,
-        "nameHi": hi, "nameKn": kn,
+        "nameHi": hi, "nameKn": kn, "nameTa": NAME_TA.get(c),
         "aggregation": "SUM",
     }
     for (c, n, u, d, cat, f, ss, of, ev, so, hi, kn) in _M

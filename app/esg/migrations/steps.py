@@ -88,3 +88,15 @@ async def tenant_config(conn: AsyncConnection) -> None:
         WHERE r.title IS NULL AND x."afterRunId" = r.id"""))
     await conn.execute(text("""UPDATE "EsgCalculationRun" SET title = CASE kind WHEN 'RESTATEMENT' THEN 'Restatement' ELSE 'Calculation' END
                                WHERE title IS NULL"""))
+
+
+@step("0003_tamil")
+async def tamil(conn: AsyncConnection) -> None:
+    """Tamil joins Hindi and Kannada for contributor screens."""
+    from ..catalog import METRICS
+
+    await add_columns(conn, M.EsgMetricDefinition, ["nameTa"])
+    for m in METRICS:
+        if m.get("nameTa"):
+            await conn.execute(text('UPDATE "EsgMetricDefinition" SET "nameTa" = :n WHERE code = :c AND "nameTa" IS NULL'),
+                               {"n": m["nameTa"], "c": m["code"]})

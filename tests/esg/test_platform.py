@@ -179,3 +179,43 @@ async def test_email_is_queued_once_and_stays_held_without_a_mail_server(api, mo
     assert (await api.db.execute(select(EsgOutboxEmail.status).where(EsgOutboxEmail.dedupeKey == "d1"))).scalar_one() == "HELD"
     leads = {u.email for u in await people_with(api.db, "KAVERI", "ESG.CLOSE")}
     assert LEAD in leads and not any("page.demo" in e for e in leads)
+
+
+async def test_working_month_ignores_a_month_reopened_further_back(api):
+    """A restatement reopens an old month; the period control must still open on the month being worked."""
+    me = (await (await api.login(LEAD)).get("/api/esg/me")).json()
+    open_months = [p["month"] for p in me["periods"] if p["status"] in ("OPEN", "IN_REVIEW")]
+    closed = [p["month"] for p in me["periods"] if p["status"] in ("LOCKED", "RESTATED")]
+    assert me["currentMonth"] in open_months and me["currentMonth"] > max(closed)
+
+
+async def test_compare_year_is_chosen_by_the_page(api):
+    await api.login(LEAD)
+    d = (await api.get("/api/esg/dashboard/board?fy=FY 2025-26")).json()
+    assert d["priorFy"] == "FY 2024-25"
+    d = (await api.get("/api/esg/dashboard/board?fy=FY 2025-26&compare=FY 2023-24")).json()
+    assert d["priorFy"] == "FY 2023-24" and all(k["priorFy"] == "FY 2023-24" for k in d["kpis"])
+    assert (await api.get("/api/esg/dashboard/board?fy=FY 2025-26&compare=last year")).status_code == 422
+
+
+async def test_data_quality_issues_filter_by_year(api):
+    await api.login(LEAD)
+    every = (await api.get("/api/esg/dq/issues?state=")).json()
+    fys = {i["periodMonth"][:7] for i in every if i["periodMonth"]}
+    one = (await api.get("/api/esg/dq/issues?state=&fy=FY 2025-26")).json()
+    assert all("2025-04" <= i["periodMonth"][:7] <= "2026-03" for i in one)
+    assert len(one) <= len(every) and fys
+
+
+async def test_contributors_get_tamil_metric_names(api):
+    await api.login("contributor.co@ktw.demo")
+    items = (await api.get("/api/esg/tasks")).json()["items"]
+    grid = next(i for i in items if i["metricCode"] == "ELEC_GRID_KWH")
+    assert grid["metricNameTa"] == "கிரிட் மின்சாரம்" and grid["metricNameHi"] and grid["metricNameKn"]
+
+
+async def test_sign_in_page_lists_roles_per_company(api):
+    accounts = (await api.get("/api/auth/demo-accounts")).json()
+    companies = {a["company"] for a in accounts}
+    assert {"KTW Garments Ltd", "Page Demo (sample data)"} <= companies
+    assert not any("averi" in a["email"] or "averi" in a["company"] for a in accounts)
