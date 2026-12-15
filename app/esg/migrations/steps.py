@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import models as M
 from .. import models_platform as P
+from .. import models_quality as Q
 from . import add_columns, create_tables, step
 
 # Audit rows can be added and read, nothing else. A statement-level trigger is
@@ -100,3 +101,10 @@ async def tamil(conn: AsyncConnection) -> None:
         if m.get("nameTa"):
             await conn.execute(text('UPDATE "EsgMetricDefinition" SET "nameTa" = :n WHERE code = :c AND "nameTa" IS NULL'),
                                {"n": m["nameTa"], "c": m["code"]})
+
+
+@step("0004_quality")
+async def quality(conn: AsyncConnection) -> None:
+    """Anomaly thresholds and findings; why a blocked value was approved anyway."""
+    await create_tables(conn, Q.QUALITY_TABLES)
+    await add_columns(conn, M.EsgActivityRecord, ["approvalReasonCode", "approvalJustification"])

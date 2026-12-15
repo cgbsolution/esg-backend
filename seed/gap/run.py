@@ -15,9 +15,9 @@ from app.esg.models import EsgTenantSetting
 from app.esg.tenancy import tenant
 from seed import tenants
 
-from . import brand
+from . import anomalies, brand
 
-STEPS = [brand]
+STEPS = [brand, anomalies]
 
 
 async def main(slugs: list[str]) -> None:

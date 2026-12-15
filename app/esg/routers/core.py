@@ -27,6 +27,9 @@ from ..common import (latest_run, metric_meta, month_label, parse_month, read_by
 from ..dq import RULES, run_dq
 from ..formatting import display_rules
 from ..frameworks import seed_catalogue
+from ..models_quality import AN_OPEN, AN_OVERRIDDEN, REASON_CODES, EsgEntryAnomaly
+from ..quality import service as quality
+from ..quality.anomaly import BLOCK, RULES as ANOMALY_RULES, WARN
 from ..restate import carry_out
 from ..tenancy import tenant_user_ids
 from ..units import UnitError, allowed_units, to_canonical
@@ -95,10 +98,12 @@ async def periods(ctx: EsgCtx = Depends(require_esg("ESG.READ")), db: AsyncSessi
     issues = dict((await db.execute(select(M.EsgDataQualityIssue.periodMonth, func.count()).where(
         M.EsgDataQualityIssue.partition == ctx.partition, M.EsgDataQualityIssue.status == M.DQ_OPEN,
         M.EsgDataQualityIssue.severity == M.SEV_BLOCKER).group_by(M.EsgDataQualityIssue.periodMonth))).all())
+    flagged = await quality.open_blocks_by_month(db, ctx.partition)
     names = await user_names(db, {p.lockedById for p in rows})
     return [{"id": p.id, "month": p.periodMonth.isoformat(), "label": month_label(p.periodMonth), "fy": p.fy, "status": p.status,
              "version": p.version, "lockedAt": p.lockedAt.isoformat() if p.lockedAt else None, "lockedBy": names.get(p.lockedById),
-             "openBlockers": issues.get(p.periodMonth, 0)} for p in rows]
+             "openBlockers": issues.get(p.periodMonth, 0) + flagged.get(p.periodMonth, 0),
+             "anomalyBlocks": flagged.get(p.periodMonth, 0)} for p in rows]
 
 
 class PeriodStatusIn(BaseModel):
@@ -134,6 +139,10 @@ async def lock_period(month: str, ctx: EsgCtx = Depends(require_esg("ESG.LOCK"))
         raise HTTPException(status.HTTP_409_CONFLICT, {
             "message": f"{len(blockers)} BLOCKER data-quality issue(s) are open for {month_label(m)}. Resolve them before locking.",
             "issueIds": [b.id for b in blockers]})
+    flagged = sum((await quality.open_blocks(db, ctx.partition, m)).values())
+    if flagged:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "message": f"{flagged} blocking flag(s) on values waiting for review in {month_label(m)}. Approve with a reason or return them first."})
     pending = (await db.execute(select(func.count()).select_from(M.EsgDataTask).where(
         M.EsgDataTask.partition == ctx.partition, M.EsgDataTask.periodMonth == m, M.EsgDataTask.status != M.TASK_APPROVED))).scalar_one()
     if pending:
@@ -341,51 +350,171 @@ async def submit(task_id: str, body: SubmitIn, ctx: EsgCtx = Depends(require_esg
     for eid in ev_ids:
         db.add(M.EsgEvidenceLink(evidenceId=eid, recordId=rec.id))
     t.status, t.currentRecordId, t.draftValue, t.draftUnit = M.TASK_SUBMITTED, rec.id, body.value, body.unit
+    await db.flush()
+    found = await quality.score_record(db, ctx.partition, rec) if ctx.flags.get("ff_anomaly") else []
     last = await _last_value(db, t.plantId, t.metricCode, t.periodMonth)
     await audit(db, ctx.partition, ctx.user, "RECORD_SUBMIT", "EsgActivityRecord", rec.id,
-                {"taskId": t.id, "value": body.value, "unit": body.unit, "aiAssisted": rec.aiAssisted})
+                {"taskId": t.id, "value": body.value, "unit": body.unit, "aiAssisted": rec.aiAssisted,
+                 "flags": [x.rule for x in found]})
     await db.commit()
     return {"recordId": rec.id, "status": rec.status, "normalisedValue": conv.value, "conversionNote": conv.note,
-            **_variance(conv.value, last.normalisedValue if last else None)}
+            **_variance(conv.value, last.normalisedValue if last else None), "flags": [x.as_dict() for x in found]}
 
 
 # ── F2: checker review ──────────────────────────────────────────────────────
+_SEV_RANK = {BLOCK: 0, WARN: 1, None: 2}
+
+
+def _finding_out(a: EsgEntryAnomaly, names: dict | None = None) -> dict:
+    return {"id": a.id, "rule": a.ruleCode, "title": ANOMALY_RULES[a.ruleCode].title if a.ruleCode in ANOMALY_RULES else a.ruleCode,
+            "severity": a.severity, "observed": a.observed, "expectedLow": a.expectedLow, "expectedHigh": a.expectedHigh,
+            "explanation": a.explanation, "suggestion": a.suggestionJson, "status": a.status, "computedAt": a.computedAt.isoformat(),
+            "rulesVersion": a.rulesVersion, "reasonCode": a.reasonCode, "reasonLabel": REASON_CODES.get(a.reasonCode or ""),
+            "justification": a.justification, "resolvedBy": (names or {}).get(a.resolvedById),
+            "resolvedAt": a.resolvedAt.isoformat() if a.resolvedAt else None}
+
+
+def _worst(flags: list[dict]) -> str | None:
+    sev = {x["severity"] for x in flags}
+    return BLOCK if BLOCK in sev else WARN if sev else None
+
+
+async def _findings_for(db: AsyncSession, partition: str, record_ids: list[str], open_only: bool) -> dict[str, list[EsgEntryAnomaly]]:
+    q = select(EsgEntryAnomaly).where(EsgEntryAnomaly.partition == partition, EsgEntryAnomaly.recordId.in_(record_ids or ["-"]))
+    if open_only:
+        q = q.where(EsgEntryAnomaly.status == AN_OPEN)
+    out: dict[str, list[EsgEntryAnomaly]] = {}
+    for a in (await db.execute(q)).scalars():
+        out.setdefault(a.recordId, []).append(a)
+    for v in out.values():
+        v.sort(key=lambda a: (a.severity != BLOCK, a.ruleCode))
+    return out
+
+
+def _pct(a: float | None, b: float | None) -> float | None:
+    return round((a - b) * 100 / b, 1) if a is not None and b not in (None, 0) else None
+
+
 @router.get("/review")
 async def review_inbox(state: str = Query("SUBMITTED", pattern="^(SUBMITTED|RETURNED|APPROVED)$"),
+                       month: str | None = None, fy: str | None = None,
                        ctx: EsgCtx = Depends(require_esg("ESG.CHECK")), db: AsyncSession = Depends(get_db)):
     q = select(M.EsgDataTask).where(M.EsgDataTask.partition == ctx.partition, M.EsgDataTask.status == state)
     if not ctx.all_sites:
         q = q.where(M.EsgDataTask.plantId.in_(ctx.site_ids or ["-"]))
+    if month:
+        q = q.where(M.EsgDataTask.periodMonth == parse_month(month))
+    elif fy:
+        lo, hi = fy_bounds(fy)
+        q = q.where(M.EsgDataTask.periodMonth >= lo, M.EsgDataTask.periodMonth <= hi)
     tasks = (await db.execute(q.order_by(M.EsgDataTask.periodMonth, M.EsgDataTask.metricCode))).scalars().all()
     sites = await site_map(db, ctx.partition)
     names = await user_names(db, {t.assigneeId for t in tasks} | {t.checkerId for t in tasks})
     recs = {r.id: r for r in (await db.execute(select(M.EsgActivityRecord).where(
         M.EsgActivityRecord.id.in_([t.currentRecordId for t in tasks if t.currentRecordId] or ["-"])))).scalars()}
+    # last month and the same month last year, for the change columns
+    want = {(r.plantId, r.metricCode, _shift(r.periodMonth, k)) for r in recs.values() for k in (-1, -12)}
+    prior: dict[tuple, float] = {}
+    if want:
+        rows = (await db.execute(select(M.EsgActivityRecord.plantId, M.EsgActivityRecord.metricCode, M.EsgActivityRecord.periodMonth,
+                                        M.EsgActivityRecord.normalisedValue).where(
+            M.EsgActivityRecord.partition == ctx.partition, M.EsgActivityRecord.isCurrent.is_(True),
+            M.EsgActivityRecord.status.in_([M.REC_SUBMITTED, M.REC_APPROVED]),
+            M.EsgActivityRecord.metricCode.in_({w[1] for w in want}), M.EsgActivityRecord.periodMonth.in_({w[2] for w in want})))).all()
+        prior = {(p, m, d): v for p, m, d, v in rows if (p, m, d) in want}
+    flags_on = bool(ctx.flags.get("ff_anomaly"))
+    found = await _findings_for(db, ctx.partition, list(recs), open_only=state == "SUBMITTED") if flags_on else {}
+    ev_first = {r.id: (r.evidenceIds or [None])[0] for r in recs.values()}
+    evid = {e.id: e for e in (await db.execute(select(M.EsgEvidence).where(
+        M.EsgEvidence.id.in_([x for x in ev_first.values() if x] or ["-"])))).scalars()}
     out = []
     for t in tasks:
         r = recs.get(t.currentRecordId)
         if r is None:
             continue
         item = _task_out(t, sites, names)
+        lm = prior.get((r.plantId, r.metricCode, _shift(r.periodMonth, -1)))
+        ly = prior.get((r.plantId, r.metricCode, _shift(r.periodMonth, -12)))
+        flags = [_finding_out(a) for a in found.get(r.id, [])]
+        e = evid.get(ev_first.get(r.id) or "")
+        own = r.makerId == ctx.user.id
         item.update({"value": r.value, "valueUnit": r.unit, "normalisedValue": r.normalisedValue, "makerId": r.makerId,
                      "makerName": names.get(r.makerId), "submittedAt": r.submittedAt.isoformat() if r.submittedAt else None,
-                     "ownSubmission": r.makerId == ctx.user.id, "aiAssisted": r.aiAssisted, "evidenceCount": len(r.evidenceIds or [])})
+                     "ownSubmission": own, "aiAssisted": r.aiAssisted, "evidenceCount": len(r.evidenceIds or []),
+                     "lastMonth": lm, "lastYear": ly, "momPct": _pct(r.normalisedValue, lm), "yoyPct": _pct(r.normalisedValue, ly),
+                     "flags": flags, "worst": _worst(flags), "origin": r.origin, "ocr": bool(r.aiAssisted or r.origin == "ocr"),
+                     "supplier": r.origin == "supplier_portal",
+                     "evidence": {"id": e.id, "name": e.originalName, "mimeType": e.mimeType} if e else None,
+                     "approvalReasonCode": r.approvalReasonCode, "approvalJustification": r.approvalJustification,
+                     "eligibleForBulk": state == "SUBMITTED" and not own and not flags and bool(r.evidenceIds)})
         out.append(item)
-    return {"items": out, "count": len(out)}
+    out.sort(key=lambda x: (_SEV_RANK.get(x["worst"], 2), x["periodMonth"], x["sortOrder"] or 0, x["siteCode"] or ""))
+    return {"items": out, "count": len(out), "flagsOn": flags_on,
+            "counts": {"blocked": sum(1 for x in out if x["worst"] == BLOCK), "warnings": sum(1 for x in out if x["worst"] == WARN),
+                       "clean": sum(1 for x in out if x["worst"] is None), "ocr": sum(1 for x in out if x["ocr"]),
+                       "supplier": sum(1 for x in out if x["supplier"])},
+            "reasonCodes": [{"code": k, "label": v} for k, v in REASON_CODES.items()]}
 
 
 @router.get("/review/{task_id}")
 async def review_detail(task_id: str, ctx: EsgCtx = Depends(require_esg("ESG.CHECK")), db: AsyncSession = Depends(get_db)):
     d = await task_detail(task_id, ctx, db)
     rec = d["record"]
-    if rec:
-        d["variance"] = _variance(rec["normalisedValue"], d["task"]["lastMonthValue"])
-        d["ownSubmission"] = rec["makerId"] == ctx.user.id
+    d["anomalies"], d["series"], d["peers"], d["returns"], d["dqIssues"] = [], [], [], [], []
+    d["reasonCodes"] = [{"code": k, "label": v} for k, v in REASON_CODES.items()]
+    d["flagsOn"] = bool(ctx.flags.get("ff_anomaly"))
+    d["peerBasis"], d["siteType"] = "absolute", None
+    if not rec:
+        return d
+    d["variance"] = _variance(rec["normalisedValue"], d["task"]["lastMonthValue"])
+    d["ownSubmission"] = rec["makerId"] == ctx.user.id
+    plant, metric, m = rec["plantId"], rec["metricCode"], date.fromisoformat(rec["periodMonth"])
+    if d["flagsOn"]:
+        found = await _findings_for(db, ctx.partition, [rec["id"]], open_only=False)
+        names = await user_names(db, {a.resolvedById for a in found.get(rec["id"], [])})
+        d["anomalies"] = [_finding_out(a, names) for a in found.get(rec["id"], [])]
+    # the last 13 months at this site, this one included
+    rows = (await db.execute(select(M.EsgActivityRecord.periodMonth, M.EsgActivityRecord.normalisedValue, M.EsgActivityRecord.status).where(
+        M.EsgActivityRecord.partition == ctx.partition, M.EsgActivityRecord.plantId == plant, M.EsgActivityRecord.metricCode == metric,
+        M.EsgActivityRecord.isCurrent.is_(True), M.EsgActivityRecord.status.in_([M.REC_SUBMITTED, M.REC_APPROVED]),
+        M.EsgActivityRecord.periodMonth >= _shift(m, -12), M.EsgActivityRecord.periodMonth <= m))).all()
+    by_m = {pm: (v, s) for pm, v, s in rows}
+    d["series"] = [{"month": _shift(m, -k).isoformat(), "label": month_label(_shift(m, -k)),
+                    "value": by_m.get(_shift(m, -k), (None, None))[0], "status": by_m.get(_shift(m, -k), (None, None))[1],
+                    "current": k == 0} for k in range(12, -1, -1)]
+    # similar sites in the same month, per piece where production is reported
+    sites = await site_map(db, ctx.partition)
+    stype = sites.get(plant, {}).get("siteType")
+    same = [p for p, s in sites.items() if s["siteType"] == stype]
+    vals = (await db.execute(select(M.EsgActivityRecord.plantId, M.EsgActivityRecord.metricCode, M.EsgActivityRecord.normalisedValue).where(
+        M.EsgActivityRecord.partition == ctx.partition, M.EsgActivityRecord.periodMonth == m, M.EsgActivityRecord.plantId.in_(same or ["-"]),
+        M.EsgActivityRecord.metricCode.in_([metric, "PRODUCTION_PIECES"]), M.EsgActivityRecord.isCurrent.is_(True),
+        M.EsgActivityRecord.status.in_([M.REC_SUBMITTED, M.REC_APPROVED])))).all()
+    own_v = {p: v for p, c, v in vals if c == metric}
+    prod = {p: v for p, c, v in vals if c == "PRODUCTION_PIECES" and v}
+    per_piece = metric != "PRODUCTION_PIECES" and plant in prod
+    def key(x: dict) -> float:
+        return -(x["perThousand"] if per_piece and x["perThousand"] is not None else x["value"])
+    d["peers"] = sorted([{"plantId": p, "siteCode": sites[p]["code"], "siteName": sites[p]["name"], "value": v,
+                          "perThousand": (v * 1000 / prod[p]) if per_piece and p in prod else None, "self": p == plant}
+                         for p, v in own_v.items()], key=key)
+    d["peerBasis"] = "perThousand" if per_piece else "absolute"
+    d["siteType"] = stype
+    d["returns"] = [{"version": h["version"], "value": h["value"], "unit": h["unit"], "comment": h["reviewComment"],
+                     "by": h["checkerName"], "at": h["reviewedAt"]}
+                    for h in d["history"] if h["status"] in (M.REC_RETURNED, M.REC_SUPERSEDED) and h["reviewComment"]]
+    dq = (await db.execute(select(M.EsgDataQualityIssue).where(
+        M.EsgDataQualityIssue.partition == ctx.partition, M.EsgDataQualityIssue.plantId == plant, M.EsgDataQualityIssue.periodMonth == m,
+        M.EsgDataQualityIssue.status == M.DQ_OPEN))).scalars().all()
+    d["dqIssues"] = [{"id": i.id, "ruleCode": i.ruleCode, "severity": i.severity, "message": i.message}
+                     for i in dq if i.metricCode in (None, metric) or rec["id"] in (i.recordIds or [])]
     return d
 
 
 class ReviewIn(BaseModel):
     comment: str | None = None
+    reasonCode: str | None = None
+    justification: str | None = None
 
 
 async def _reviewable(db, ctx, task_id) -> tuple[M.EsgDataTask, M.EsgActivityRecord]:
@@ -400,14 +529,124 @@ async def _reviewable(db, ctx, task_id) -> tuple[M.EsgDataTask, M.EsgActivityRec
     return t, r
 
 
+async def _open_findings(db: AsyncSession, ctx: EsgCtx, r: M.EsgActivityRecord) -> list[EsgEntryAnomaly]:
+    """Re-score the entry, then return its unresolved findings. Nothing when anomaly checks are off."""
+    if not ctx.flags.get("ff_anomaly"):
+        return []
+    await quality.score_records(db, ctx.partition, [r])
+    return (await _findings_for(db, ctx.partition, [r.id], open_only=True)).get(r.id, [])
+
+
+MIN_JUSTIFICATION = 20
+
+
+def _override_problem(body: ReviewIn) -> str | None:
+    if body.reasonCode not in REASON_CODES:
+        return "Choose a reason: " + ", ".join(REASON_CODES.values()) + "."
+    if len((body.justification or "").strip()) < MIN_JUSTIFICATION:
+        return f"Explain why the value is right in at least {MIN_JUSTIFICATION} characters."
+    return None
+
+
+def _approve(ctx: EsgCtx, t: M.EsgDataTask, r: M.EsgActivityRecord, comment: str | None, found: list[EsgEntryAnomaly],
+             reason: str | None = None, justification: str | None = None) -> None:
+    now = _now()
+    r.status, r.checkerId, r.reviewedAt, r.reviewComment = M.REC_APPROVED, ctx.user.id, now, comment
+    t.status, t.lastComment = M.TASK_APPROVED, comment
+    blocking = any(a.severity == BLOCK for a in found)
+    if blocking:
+        r.approvalReasonCode, r.approvalJustification = reason, justification
+    for a in found:
+        a.status, a.resolvedById, a.resolvedAt = AN_OVERRIDDEN, ctx.user.id, now
+        if blocking:
+            a.reasonCode, a.justification = reason, justification
+
+
+def _return(ctx: EsgCtx, t: M.EsgDataTask, r: M.EsgActivityRecord, comment: str) -> None:
+    r.status, r.checkerId, r.reviewedAt, r.reviewComment = M.REC_RETURNED, ctx.user.id, _now(), comment
+    t.status, t.lastComment = M.TASK_RETURNED, comment
+
+
+class BulkIn(BaseModel):
+    taskIds: list[str] = Field(min_length=1, max_length=500)
+    comment: str | None = None
+
+
+def _why(e: HTTPException) -> str:
+    return e.detail if isinstance(e.detail, str) else (e.detail or {}).get("message", "Not allowed")
+
+
+# The bulk routes come before /review/{task_id}/... so their names are never read as a task id.
+@router.post("/review/bulk-approve")
+async def bulk_approve(body: BulkIn, ctx: EsgCtx = Depends(require_esg("ESG.CHECK")), db: AsyncSession = Depends(get_db)):
+    """All or nothing: every row must have no flags and evidence attached."""
+    ids = list(dict.fromkeys(body.taskIds))
+    ok, refused = [], []
+    for tid in ids:
+        try:
+            t, r = await _reviewable(db, ctx, tid)
+        except HTTPException as e:
+            refused.append({"taskId": tid, "reason": _why(e)})
+            continue
+        found = await _open_findings(db, ctx, r)
+        if found:
+            refused.append({"taskId": tid, "reason": f"{len(found)} flag{'s' if len(found) > 1 else ''} to look at: approve it on its own."})
+        elif not r.evidenceIds:
+            refused.append({"taskId": tid, "reason": "No evidence is attached."})
+        else:
+            ok.append((t, r))
+    if refused:
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "message": f"{len(refused)} of {len(ids)} cannot be approved together. Nothing was approved.", "refused": refused})
+    for t, r in ok:
+        _approve(ctx, t, r, body.comment, [])
+        await audit(db, ctx.partition, ctx.user, "RECORD_APPROVE", "EsgActivityRecord", r.id,
+                    {"taskId": t.id, "comment": body.comment, "bulk": True})
+    await db.commit()
+    return {"ok": True, "approved": len(ok)}
+
+
+@router.post("/review/bulk-return")
+async def bulk_return(body: BulkIn, ctx: EsgCtx = Depends(require_esg("ESG.CHECK")), db: AsyncSession = Depends(get_db)):
+    comment = (body.comment or "").strip()
+    if not comment:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Say what needs to change when returning values")
+    ids = list(dict.fromkeys(body.taskIds))
+    ok, refused = [], []
+    for tid in ids:
+        try:
+            ok.append(await _reviewable(db, ctx, tid))
+        except HTTPException as e:
+            refused.append({"taskId": tid, "reason": _why(e)})
+    if refused:
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "message": f"{len(refused)} of {len(ids)} cannot be returned. Nothing was returned.", "refused": refused})
+    for t, r in ok:
+        _return(ctx, t, r, comment)
+        await audit(db, ctx.partition, ctx.user, "RECORD_RETURN", "EsgActivityRecord", r.id, {"taskId": t.id, "comment": comment, "bulk": True})
+    await db.commit()
+    return {"ok": True, "returned": len(ok)}
+
+
 @router.post("/review/{task_id}/approve")
 async def approve(task_id: str, body: ReviewIn, ctx: EsgCtx = Depends(require_esg("ESG.CHECK")), db: AsyncSession = Depends(get_db)):
     t, r = await _reviewable(db, ctx, task_id)
-    r.status, r.checkerId, r.reviewedAt, r.reviewComment = M.REC_APPROVED, ctx.user.id, _now(), body.comment
-    t.status, t.lastComment = M.TASK_APPROVED, body.comment
-    await audit(db, ctx.partition, ctx.user, "RECORD_APPROVE", "EsgActivityRecord", r.id, {"taskId": t.id, "comment": body.comment})
+    found = await _open_findings(db, ctx, r)
+    blocks = [a for a in found if a.severity == BLOCK]
+    if blocks and (problem := _override_problem(body)):
+        await db.commit()  # keep the fresh scores
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+            "message": f"This value has {len(blocks)} blocking flag{'s' if len(blocks) > 1 else ''}. {problem}",
+            "code": "JUSTIFICATION_REQUIRED", "flags": [_finding_out(a) for a in blocks]})
+    just = (body.justification or "").strip() or None
+    _approve(ctx, t, r, body.comment, found, body.reasonCode if blocks else None, just if blocks else None)
+    await audit(db, ctx.partition, ctx.user, "RECORD_APPROVE", "EsgActivityRecord", r.id,
+                {"taskId": t.id, "comment": body.comment, "overridden": [a.ruleCode for a in found],
+                 "reasonCode": body.reasonCode if blocks else None, "justification": just if blocks else None})
     await db.commit()
-    return {"ok": True, "status": t.status}
+    return {"ok": True, "status": t.status, "overridden": [a.ruleCode for a in found]}
 
 
 @router.post("/review/{task_id}/return")
@@ -415,8 +654,7 @@ async def return_task(task_id: str, body: ReviewIn, ctx: EsgCtx = Depends(requir
     if not (body.comment or "").strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Say what needs to change when returning a value")
     t, r = await _reviewable(db, ctx, task_id)
-    r.status, r.checkerId, r.reviewedAt, r.reviewComment = M.REC_RETURNED, ctx.user.id, _now(), body.comment
-    t.status, t.lastComment = M.TASK_RETURNED, body.comment
+    _return(ctx, t, r, body.comment)
     await audit(db, ctx.partition, ctx.user, "RECORD_RETURN", "EsgActivityRecord", r.id, {"taskId": t.id, "comment": body.comment})
     await db.commit()
     return {"ok": True, "status": t.status}
@@ -466,9 +704,11 @@ async def create_record(body: RecordIn, ctx: EsgCtx = Depends(require_esg("ESG.E
     if task is not None:
         task.currentRecordId, task.status = rec.id, M.TASK_SUBMITTED
         rec.taskId = task.id
-    await audit(db, ctx.partition, ctx.user, "RECORD_CREATE", "EsgActivityRecord", rec.id, body.model_dump())
+    await db.flush()
+    found = await quality.score_record(db, ctx.partition, rec) if ctx.flags.get("ff_anomaly") else []
+    await audit(db, ctx.partition, ctx.user, "RECORD_CREATE", "EsgActivityRecord", rec.id, dict(body.model_dump(), flags=[x.rule for x in found]))
     await db.commit()
-    return rec_out(rec)
+    return dict(rec_out(rec), flags=[x.as_dict() for x in found])
 
 
 @router.patch("/records/{record_id}")
@@ -723,6 +963,7 @@ async def close_readiness(month: str | None = None, ctx: EsgCtx = Depends(requir
     tasks = (await db.execute(select(M.EsgDataTask).where(M.EsgDataTask.partition == ctx.partition, M.EsgDataTask.periodMonth == m))).scalars().all()
     issues = (await db.execute(select(M.EsgDataQualityIssue).where(M.EsgDataQualityIssue.partition == ctx.partition,
                                                                    M.EsgDataQualityIssue.periodMonth == m))).scalars().all()
+    flagged = await quality.open_blocks(db, ctx.partition, m)
     rows = []
     for pid, s in sites.items():
         if not ctx.can_see_site(pid):
@@ -734,13 +975,15 @@ async def close_readiness(month: str | None = None, ctx: EsgCtx = Depends(requir
                      "approved": approved, "submitted": sum(1 for t in ts if t.status == M.TASK_SUBMITTED),
                      "returned": sum(1 for t in ts if t.status == M.TASK_RETURNED), "open": sum(1 for t in ts if t.status == M.TASK_OPEN),
                      "completenessPct": round(approved * 100 / len(ts)) if ts else 100,
-                     "blockers": sum(1 for i in iss if i.severity == M.SEV_BLOCKER), "warnings": sum(1 for i in iss if i.severity == M.SEV_WARN),
+                     "blockers": sum(1 for i in iss if i.severity == M.SEV_BLOCKER) + flagged.get(pid, 0),
+                     "anomalyBlocks": flagged.get(pid, 0), "warnings": sum(1 for i in iss if i.severity == M.SEV_WARN),
                      "info": sum(1 for i in iss if i.severity == M.SEV_INFO)})
     total_t = sum(r["tasks"] for r in rows)
     total_a = sum(r["approved"] for r in rows)
-    blockers = sum(1 for i in issues if i.status == M.DQ_OPEN and i.severity == M.SEV_BLOCKER)
+    blockers = sum(1 for i in issues if i.status == M.DQ_OPEN and i.severity == M.SEV_BLOCKER) + sum(flagged.values())
     return {"month": m.isoformat(), "label": month_label(m), "fy": period.fy, "periodStatus": period.status,
             "completenessPct": round(total_a * 100 / total_t) if total_t else 100, "openBlockers": blockers,
+            "anomalyBlocks": sum(flagged.values()),
             "openWarnings": sum(1 for i in issues if i.status == M.DQ_OPEN and i.severity == M.SEV_WARN),
             "canLock": blockers == 0 and total_a == total_t and period.status not in (M.PERIOD_LOCKED, M.PERIOD_RESTATED),
             "sites": rows}

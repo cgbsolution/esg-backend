@@ -16,6 +16,7 @@ from app.models.user import User
 from .catalog import METRIC_BY_CODE, RESULTS
 from .formatting import month
 from .models import EsgActivityRecord, EsgCalculationRun, EsgSiteProfile
+from .models_quality import REASON_CODES as APPROVAL_REASONS
 
 
 def parse_month(s: str) -> date:
@@ -67,6 +68,8 @@ def rec_out(r: EsgActivityRecord, names: dict[str, str] | None = None, sites: di
         "checkerId": r.checkerId, "checkerName": names.get(r.checkerId), "status": r.status, "aiAssisted": r.aiAssisted,
         "aiFields": r.aiFieldsJson, "evidenceIds": r.evidenceIds or [], "comment": r.comment, "reviewComment": r.reviewComment,
         "version": r.version, "supersedesId": r.supersedesId, "isCurrent": r.isCurrent, "restatementId": r.restatementId,
+        "origin": r.origin, "approvalReasonCode": r.approvalReasonCode,
+        "approvalReason": APPROVAL_REASONS.get(r.approvalReasonCode or ""), "approvalJustification": r.approvalJustification,
         "createdAt": r.createdAt.isoformat() if r.createdAt else None,
         "submittedAt": r.submittedAt.isoformat() if r.submittedAt else None,
         "reviewedAt": r.reviewedAt.isoformat() if r.reviewedAt else None,

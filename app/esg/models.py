@@ -189,6 +189,9 @@ class EsgActivityRecord(TenantScoped, Base, IdMixin):
     ingestedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     extractionConfidence: Mapped[float | None] = mapped_column(Float)
     rawPayloadHash: Mapped[str | None] = mapped_column(String)
+    # Set when a reviewer approved the value despite a blocking anomaly; shown in lineage and to the assessor.
+    approvalReasonCode: Mapped[str | None] = mapped_column(String)
+    approvalJustification: Mapped[str | None] = mapped_column(Text)
     createdAt: Mapped[datetime] = _ts()
     submittedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reviewedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

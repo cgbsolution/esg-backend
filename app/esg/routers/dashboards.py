@@ -35,6 +35,7 @@ from ..common import month_label, result_label, site_map, user_names
 from ..formatting import month_short
 from ..frameworks import runs_for_fys
 from ..progress import PROGRESS_METHOD, STATUSES, mission_progress
+from ..quality import service as quality
 from .reporting import _default_fy
 
 # result rows without the large lineage arrays
@@ -122,14 +123,15 @@ async def _close_summary(db: AsyncSession, partition: str) -> dict | None:
     by_site: dict[str, list] = {}
     for pid, s in tasks:
         by_site.setdefault(pid, []).append(s)
-    blocked_sites = {pid for pid, sev in issues if sev == M.SEV_BLOCKER}
+    flagged = await quality.open_blocks(db, partition, p.periodMonth)
+    blocked_sites = {pid for pid, sev in issues if sev == M.SEV_BLOCKER} | set(flagged)
     ready = sum(1 for pid, ss in by_site.items() if all(s == M.TASK_APPROVED for s in ss) and pid not in blocked_sites)
-    blockers = sum(1 for _, sev in issues if sev == M.SEV_BLOCKER)
+    blockers = sum(1 for _, sev in issues if sev == M.SEV_BLOCKER) + sum(flagged.values())
     return {"month": p.periodMonth.isoformat(), "label": month_label(p.periodMonth), "fy": p.fy, "periodStatus": p.status,
             "tasks": total, "approved": approved, "submitted": sum(1 for _, s in tasks if s == M.TASK_SUBMITTED),
             "open": sum(1 for _, s in tasks if s in (M.TASK_OPEN, M.TASK_RETURNED)),
             "completenessPct": round(approved * 100 / total) if total else 100,
-            "openBlockers": blockers, "openWarnings": sum(1 for _, sev in issues if sev == M.SEV_WARN),
+            "openBlockers": blockers, "anomalyBlocks": sum(flagged.values()), "openWarnings": sum(1 for _, sev in issues if sev == M.SEV_WARN),
             "sitesReady": ready, "sitesTotal": len(by_site), "canLock": blockers == 0 and total > 0 and approved == total}
 
 

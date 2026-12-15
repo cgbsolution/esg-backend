@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .access import fy_bounds, fy_of
 from .calc import FSet, load_sets, resolve_set
 from .catalog import METRIC_BY_CODE
+from .flags import load_flags
 from .formatting import month, num
 from .models import (
     DQ_OPEN,
@@ -58,6 +59,13 @@ RULES = {
 }
 
 
+# Checks on a single entry. With anomaly checks on, each entry is scored in the
+# review queue instead (app.esg.quality), so these stop raising issues here and
+# their open issues close as MOVED: one place for a reviewer to look.
+ENTRY_RULES = {"DQ.UNIT_SCALE", "DQ.VARIANCE", "DQ.DUPLICATE_EVIDENCE", "DQ.NEGATIVE", "DQ.AI_LOW_CONFIDENCE"}
+MOVED = "MOVED"
+
+
 def _m(d: date) -> str:
     return month(d)
 
@@ -70,8 +78,11 @@ def _shift(d: date, months: int) -> date:
 async def run_dq(db: AsyncSession, partition: str, months: list[date], site_names: dict[str, str]) -> dict:
     months = sorted(set(months))
     found: dict[str, dict] = {}
+    moved = ENTRY_RULES if (await load_flags(db, partition)).get("ff_anomaly") else set()
 
     def add(rule: str, *, plant_id=None, period=None, metric_code=None, records=None, qual="", detail=None, **fmt):
+        if rule in moved:
+            return
         plant, month = plant_id, period
         sev, _title, tpl = RULES[rule]
         fp = f"{partition}|{rule}|{plant}|{month}|{metric_code}|{qual}"
@@ -245,11 +256,16 @@ async def run_dq(db: AsyncSession, partition: str, months: list[date], site_name
             created += 1
         else:
             cur.message, cur.recordIds, cur.detailJson, cur.severity = data["message"], data["recordIds"], data["detailJson"], data["severity"]
-            if cur.status == DQ_RESOLVED and cur.resolutionType == "AUTO_CLEARED":
+            if cur.status == DQ_RESOLVED and cur.resolutionType in ("AUTO_CLEARED", MOVED):
                 cur.status, cur.resolutionType, cur.resolution = DQ_OPEN, None, None
     scope_fy = {fy_of(m) for m in months}
     for fp, cur in existing.items():
         if fp in found or cur.status != DQ_OPEN:
+            continue
+        if cur.ruleCode in moved:
+            cur.status, cur.resolutionType, cur.resolvedAt = DQ_RESOLVED, MOVED, now
+            cur.resolution = "Now checked on each entry in the review queue."
+            cleared += 1
             continue
         in_scope = (cur.periodMonth in months) if cur.periodMonth else (cur.ruleCode == "DQ.FACTOR_DRIFT" and fp.split("|")[-1] in scope_fy) or cur.ruleCode == "DQ.SUPPLIER_CONTRADICTION"
         if in_scope:
