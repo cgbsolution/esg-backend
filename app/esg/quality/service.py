@@ -135,6 +135,8 @@ async def build_entries(db: AsyncSession, partition: str, records: list[M.EsgAct
         for e, rec in others:
             if rec.id == r.id or (r.taskId is not None and rec.taskId == r.taskId):
                 continue
+            if rec.plantId == r.plantId and _doc_ids(rec) & _doc_ids(r):
+                continue  # one bill split over months (or measures) of the same site is not evidence used twice
             for key in ({e.sha256} | ({b} if (b := _bill_no(e)) else set())) & mine:
                 elsewhere.setdefault(key, _where(labels, rec))
         fields = ((r.aiFieldsJson or {}).get("fields") or {}) if r.aiAssisted or r.origin == "ocr" else {}
@@ -148,6 +150,11 @@ async def build_entries(db: AsyncSession, partition: str, records: list[M.EsgAct
             evidence=[Evidence(e.sha256, _bill_no(e)) for e in my_ev], evidence_elsewhere=elsewhere,
             ocr=bool(fields), ocr_fields={k: v for k, v in fields.items() if isinstance(v, dict)})))
     return out
+
+
+def _doc_ids(r: M.EsgActivityRecord) -> set[str]:
+    """The bills a record was read from (WS2A)."""
+    return set((r.aiFieldsJson or {}).get("documentIds") or [])
 
 
 # ── scoring ─────────────────────────────────────────────────────────────────

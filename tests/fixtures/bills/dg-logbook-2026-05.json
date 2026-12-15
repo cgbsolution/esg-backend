@@ -1,0 +1,17 @@
+{
+  "docType": "DG_LOGBOOK",
+  "fields": {
+    "closingHours": 12436.0,
+    "dgSet": "DG-2 (500 kVA)",
+    "dieselConsumedL": 1240,
+    "kwhGenerated": 3850,
+    "openingHours": 12418.5,
+    "periodEnd": "2026-05-31",
+    "periodStart": "2026-05-01",
+    "runHours": 17.5
+  },
+  "file": "dg-logbook-2026-05.pdf",
+  "issuer": "MONTHLY GENERATOR LOG BOOK",
+  "siteSlot": null,
+  "tod": []
+}

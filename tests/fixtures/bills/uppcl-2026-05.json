@@ -1,0 +1,24 @@
+{
+  "docType": "ELECTRICITY_BILL",
+  "fields": {
+    "amountInr": 294501.9,
+    "billDate": "2026-06-12",
+    "billNo": "UP260512-7781",
+    "consumerNo": "4471209931",
+    "energyChargesInr": 280478,
+    "greenTariffKwh": 5000,
+    "kvah": 38850,
+    "maxDemandKva": 96,
+    "meterNo": "UP7GX01182",
+    "periodEnd": "2026-06-10",
+    "periodStart": "2026-05-11",
+    "powerFactor": 0.95,
+    "tariffInrPerKwh": 7.6,
+    "taxInr": 14023.9,
+    "unitsKwh": 36905
+  },
+  "file": "uppcl-2026-05.pdf",
+  "issuer": "UPPCL",
+  "siteSlot": null,
+  "tod": []
+}

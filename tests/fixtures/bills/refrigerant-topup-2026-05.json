@@ -1,0 +1,15 @@
+{
+  "docType": "REFRIGERANT_INVOICE",
+  "fields": {
+    "amountInr": 14632,
+    "equipment": "VRF outdoor unit ODU-3, cutting floor",
+    "invoiceDate": "2026-05-09",
+    "invoiceNo": "SHV/26/0877",
+    "quantityKg": 6.5,
+    "refrigerant": "R-410A"
+  },
+  "file": "refrigerant-topup-2026-05.pdf",
+  "issuer": "SAMPLE HVAC SERVICES",
+  "siteSlot": null,
+  "tod": []
+}

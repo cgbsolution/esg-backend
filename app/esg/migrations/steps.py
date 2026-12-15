@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import models as M
 from .. import models_platform as P
+from .. import models_intake as I
 from .. import models_quality as Q
 from . import add_columns, create_tables, step
 
@@ -108,3 +109,9 @@ async def quality(conn: AsyncConnection) -> None:
     """Anomaly thresholds and findings; why a blocked value was approved anyway."""
     await create_tables(conn, Q.QUALITY_TABLES)
     await add_columns(conn, M.EsgActivityRecord, ["approvalReasonCode", "approvalJustification"])
+
+
+@step("0005_intake")
+async def intake(conn: AsyncConnection) -> None:
+    """Bills read into drafts: the documents, what was read against what was kept, and each site's meters."""
+    await create_tables(conn, I.INTAKE_TABLES)

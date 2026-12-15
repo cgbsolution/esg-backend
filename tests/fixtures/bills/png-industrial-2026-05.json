@@ -1,0 +1,16 @@
+{
+  "docType": "PNG_INVOICE",
+  "fields": {
+    "amountInr": 1031520,
+    "billDate": "2026-06-03",
+    "billNo": "CGD-2606-10442",
+    "consumerNo": "BP-7712045",
+    "periodEnd": "2026-05-31",
+    "periodStart": "2026-05-01",
+    "volumeScm": 18420
+  },
+  "file": "png-industrial-2026-05.pdf",
+  "issuer": "SAMPLE CITY GAS DISTRIBUTION LTD",
+  "siteSlot": null,
+  "tod": []
+}

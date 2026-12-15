@@ -1,0 +1,15 @@
+{
+  "docType": "LPG_INVOICE",
+  "fields": {
+    "amountInr": 22800,
+    "cylinderSizeKg": 19,
+    "cylinders": 12,
+    "invoiceDate": "2026-05-22",
+    "invoiceNo": "SGA/2605/2291",
+    "quantityKg": 228
+  },
+  "file": "lpg-commercial-2026-05.pdf",
+  "issuer": "SAMPLE GAS AGENCIES",
+  "siteSlot": null,
+  "tod": []
+}

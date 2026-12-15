@@ -1,0 +1,24 @@
+{
+  "docType": "ELECTRICITY_BILL",
+  "fields": {
+    "amountInr": 498920.45,
+    "billDate": "2026-06-05",
+    "billNo": "MS-2605-55821",
+    "consumerNo": "170019284561",
+    "energyChargesInr": 439693.44,
+    "kvah": 51290,
+    "maxDemandKva": 118,
+    "meterNo": "MH05227310",
+    "periodEnd": "2026-05-31",
+    "periodStart": "2026-05-01",
+    "powerFactor": 0.94,
+    "sanctionedDemandKva": 150,
+    "tariffInrPerKwh": 9.12,
+    "taxInr": 32977.01,
+    "unitsKwh": 48212
+  },
+  "file": "msedcl-lt-2026-05.pdf",
+  "issuer": "MSEDCL",
+  "siteSlot": null,
+  "tod": []
+}

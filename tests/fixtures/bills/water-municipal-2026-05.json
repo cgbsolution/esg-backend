@@ -1,0 +1,16 @@
+{
+  "docType": "WATER_BILL",
+  "fields": {
+    "amountInr": 115560,
+    "billDate": "2026-06-06",
+    "billNo": "WSB-2606-3318",
+    "consumerNo": "WB-NDS-40917",
+    "periodEnd": "2026-05-31",
+    "periodStart": "2026-05-01",
+    "volumeKl": 1284
+  },
+  "file": "water-municipal-2026-05.pdf",
+  "issuer": "SAMPLE CITY WATER BOARD",
+  "siteSlot": null,
+  "tod": []
+}

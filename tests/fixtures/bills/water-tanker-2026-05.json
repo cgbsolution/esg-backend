@@ -1,0 +1,17 @@
+{
+  "docType": "WATER_TANKER_INVOICE",
+  "fields": {
+    "amountInr": 82800,
+    "invoiceDate": "2026-05-31",
+    "invoiceNo": "SWS-0526-77",
+    "periodEnd": "2026-05-31",
+    "periodStart": "2026-05-01",
+    "tankerCapacityKl": 12,
+    "trips": 46,
+    "volumeKl": 552
+  },
+  "file": "water-tanker-2026-05.pdf",
+  "issuer": "SAMPLE WATER SUPPLIERS",
+  "siteSlot": null,
+  "tod": []
+}

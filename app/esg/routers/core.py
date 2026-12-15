@@ -3,6 +3,7 @@ F4 calculation + lineage + lock, F5 restatement, F6 factor library, settings."""
 
 from __future__ import annotations
 
+import hashlib
 import mimetypes
 from datetime import date, datetime, timezone
 
@@ -25,7 +26,7 @@ from ..catalog import METRIC_BY_CODE, METRICS, RESULTS
 from ..common import (latest_run, metric_meta, month_label, parse_month, read_bytes, rec_out, result_label,
                       site_map, store_bytes, user_names)
 from ..dq import RULES, run_dq
-from ..formatting import display_rules
+from ..formatting import day as fmt_day, display_rules
 from ..frameworks import seed_catalogue
 from ..models_quality import AN_OPEN, AN_OVERRIDDEN, REASON_CODES, EsgEntryAnomaly
 from ..quality import service as quality
@@ -238,7 +239,12 @@ async def task_detail(task_id: str, ctx: EsgCtx = Depends(require_esg("ESG.READ"
 
 @router.post("/tasks/{task_id}/evidence")
 async def upload_evidence(task_id: str, request: Request, file: UploadFile = File(...), captureMethod: str = Form("UPLOAD"),
+                          attachExisting: bool = Form(False),
                           ctx: EsgCtx = Depends(require_esg("ESG.ENTER")), db: AsyncSession = Depends(get_db)):
+    """Attach a file to an entry. A file already in the company's evidence is refused with a link to where it is,
+    except that the same site may attach the stored copy again (one bill covering two months) with ``attachExisting``."""
+    from ..intake.service import find_duplicate
+
     t = await _get_task(db, ctx, task_id)
     assert_period_open(await get_period(db, ctx.partition, t.periodMonth))
     content = await file.read()
@@ -249,20 +255,33 @@ async def upload_evidence(task_id: str, request: Request, file: UploadFile = Fil
     mime = file.content_type or mimetypes.guess_type(file.filename or "")[0] or "application/octet-stream"
     if not (mime == "application/pdf" or mime.startswith("image/")):
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Upload a PDF or a photo of the bill")
+    sha = hashlib.sha256(content).hexdigest()
+    dup = await find_duplicate(db, ctx.partition, sha)
+    if dup:
+        first = await db.get(M.EsgEvidence, dup["evidenceId"])
+        same_site = first.plantId == t.plantId
+        if not (attachExisting and same_site):
+            raise HTTPException(status.HTTP_409_CONFLICT, {
+                "code": "DUPLICATE_FILE", "existing": {**dup, "sameSite": same_site},
+                "message": (f"This file was already uploaded on {fmt_day(first.capturedAt)} as {first.originalName}. "
+                            + ("If the bill covers this month too, attach the stored copy instead of uploading it again." if same_site else
+                               "It belongs to another site, so it cannot be used as evidence here."))})
+        t.draftEvidenceIds = list(dict.fromkeys((t.draftEvidenceIds or []) + [first.id]))
+        await audit(db, ctx.partition, ctx.user, "EVIDENCE_REATTACH", "EsgEvidence", first.id, {"sha256": sha, "taskId": t.id, "ip": client_ip(request)})
+        await db.commit()
+        return {"id": first.id, "name": first.originalName, "sha256": sha, "sizeBytes": first.sizeBytes, "mimeType": first.mimeType,
+                "reattached": True, "duplicateOf": None}
     ext = ".pdf" if mime == "application/pdf" else ("." + mime.split("/")[1])
     sha, key = store_bytes(ctx.partition, content, ext)
-    dup = (await db.execute(select(M.EsgEvidence).where(M.EsgEvidence.partition == ctx.partition, M.EsgEvidence.sha256 == sha,
-                                                        M.EsgEvidence.deletedAt.is_(None)).limit(1))).scalar_one_or_none()
     e = M.EsgEvidence(partition=ctx.partition, plantId=t.plantId, storageKey=key, sha256=sha, sizeBytes=len(content), mimeType=mime,
                       originalName=file.filename or "upload", captureMethod=captureMethod if captureMethod in ("CAMERA", "UPLOAD") else "UPLOAD",
-                      capturedById=ctx.user.id, capturedAt=_now(), duplicateOfId=dup.id if dup else None)
+                      capturedById=ctx.user.id, capturedAt=_now())
     db.add(e)
     await db.flush()
     t.draftEvidenceIds = list(dict.fromkeys((t.draftEvidenceIds or []) + [e.id]))
     await audit(db, ctx.partition, ctx.user, "EVIDENCE_UPLOAD", "EsgEvidence", e.id, {"sha256": sha, "taskId": t.id, "ip": client_ip(request)})
     await db.commit()
-    return {"id": e.id, "name": e.originalName, "sha256": sha, "sizeBytes": e.sizeBytes, "mimeType": mime,
-            "duplicateOf": ({"id": dup.id, "name": dup.originalName, "capturedAt": dup.capturedAt.isoformat()} if dup else None)}
+    return {"id": e.id, "name": e.originalName, "sha256": sha, "sizeBytes": e.sizeBytes, "mimeType": mime, "duplicateOf": None}
 
 
 class ExtractIn(BaseModel):
@@ -322,25 +341,46 @@ async def submit(task_id: str, body: SubmitIn, ctx: EsgCtx = Depends(require_esg
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the assigned contributor can submit this task")
     if t.status not in (M.TASK_OPEN, M.TASK_RETURNED):
         raise HTTPException(status.HTTP_409_CONFLICT, f"This task is already {t.status.lower()}")
+    draft = t.draftAiFields or {}
+    if draft.get("origin") == "ocr":  # filled from a bill: keep what the bill said, so a typed-over value is caught
+        from ..intake.service import record_ai
+
+        ai_json, extra = record_ai(t, body.aiFields), {"origin": "ocr"}
+    else:
+        ai = body.aiFields if body.aiFields else draft.get("fields")
+        ai_json, extra = ({"fields": ai, "provider": draft.get("provider")} if ai else None), {}
+    rec, found, conv = await file_record(db, ctx, t, period, body.value, body.unit, body.comment, ai_json, **extra)
+    last = await _last_value(db, t.plantId, t.metricCode, t.periodMonth)
+    await db.commit()
+    return {"recordId": rec.id, "status": rec.status, "normalisedValue": conv.value, "conversionNote": conv.note,
+            **_variance(conv.value, last.normalisedValue if last else None), "flags": [x.as_dict() for x in found]}
+
+
+async def file_record(db: AsyncSession, ctx: EsgCtx, t: M.EsgDataTask, period: M.EsgReportingPeriod, value: float, unit: str,
+                      comment: str | None, ai_json: dict | None, *, origin: str = "manual", extraction_confidence: float | None = None,
+                      raw_hash: str | None = None) -> tuple[M.EsgActivityRecord, list, object]:
+    """File the contributor's value for a task as a submitted ledger entry, score it and audit it.
+    The caller has checked the period is open, the task is the user's and is open. Does not commit."""
     meta = metric_meta(t.metricCode)
-    if body.value < 0 and not meta.get("allowNegative"):
+    if value < 0 and not meta.get("allowNegative"):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The value cannot be negative")
     try:
-        conv = to_canonical(body.value, body.unit, meta["unit"])
+        conv = to_canonical(value, unit, meta["unit"])
     except UnitError as e:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e)) from e
     ev_ids = t.draftEvidenceIds or []
     if meta.get("evidenceRequired") and not ev_ids:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Attach the bill or invoice before submitting")
-    ai = body.aiFields if body.aiFields else (t.draftAiFields or {}).get("fields")
     prev = await db.get(M.EsgActivityRecord, t.currentRecordId) if t.currentRecordId else None
+    now = _now()
     rec = M.EsgActivityRecord(
         partition=ctx.partition, plantId=t.plantId, periodId=period.id, periodMonth=t.periodMonth, metricCode=t.metricCode,
-        value=body.value, unit=body.unit, normalisedValue=conv.value, normalisedUnit=conv.unit, conversionNote=conv.note,
+        value=value, unit=unit, normalisedValue=conv.value, normalisedUnit=conv.unit, conversionNote=conv.note,
         sourceType="BILL" if ev_ids else "MANUAL", sourceRef=None, makerId=ctx.user.id, status=M.REC_SUBMITTED,
-        aiAssisted=bool(ai), aiFieldsJson={"fields": ai, "provider": (t.draftAiFields or {}).get("provider")} if ai else None,
-        evidenceIds=ev_ids, comment=body.comment, taskId=t.id, version=(prev.version + 1) if prev else 1,
-        supersedesId=prev.id if prev else None, isCurrent=True, createdAt=_now(), submittedAt=_now())
+        aiAssisted=bool(ai_json), aiFieldsJson=ai_json, evidenceIds=ev_ids, comment=comment, taskId=t.id,
+        version=(prev.version + 1) if prev else 1, supersedesId=prev.id if prev else None, isCurrent=True, createdAt=now, submittedAt=now,
+        origin=origin, extractionConfidence=extraction_confidence, rawPayloadHash=raw_hash,
+        ingestedById=ctx.user.id if origin != "manual" else None, ingestedAt=now if origin != "manual" else None)
     if prev is not None:
         prev.isCurrent = False
         if prev.status == M.REC_RETURNED:
@@ -349,16 +389,13 @@ async def submit(task_id: str, body: SubmitIn, ctx: EsgCtx = Depends(require_esg
     await db.flush()
     for eid in ev_ids:
         db.add(M.EsgEvidenceLink(evidenceId=eid, recordId=rec.id))
-    t.status, t.currentRecordId, t.draftValue, t.draftUnit = M.TASK_SUBMITTED, rec.id, body.value, body.unit
+    t.status, t.currentRecordId, t.draftValue, t.draftUnit = M.TASK_SUBMITTED, rec.id, value, unit
     await db.flush()
     found = await quality.score_record(db, ctx.partition, rec) if ctx.flags.get("ff_anomaly") else []
-    last = await _last_value(db, t.plantId, t.metricCode, t.periodMonth)
     await audit(db, ctx.partition, ctx.user, "RECORD_SUBMIT", "EsgActivityRecord", rec.id,
-                {"taskId": t.id, "value": body.value, "unit": body.unit, "aiAssisted": rec.aiAssisted,
+                {"taskId": t.id, "value": value, "unit": unit, "aiAssisted": rec.aiAssisted, "origin": origin,
                  "flags": [x.rule for x in found]})
-    await db.commit()
-    return {"recordId": rec.id, "status": rec.status, "normalisedValue": conv.value, "conversionNote": conv.note,
-            **_variance(conv.value, last.normalisedValue if last else None), "flags": [x.as_dict() for x in found]}
+    return rec, found, conv
 
 
 # ── F2: checker review ──────────────────────────────────────────────────────
@@ -464,8 +501,13 @@ async def review_detail(task_id: str, ctx: EsgCtx = Depends(require_esg("ESG.CHE
     d["reasonCodes"] = [{"code": k, "label": v} for k, v in REASON_CODES.items()]
     d["flagsOn"] = bool(ctx.flags.get("ff_anomaly"))
     d["peerBasis"], d["siteType"] = "absolute", None
+    d["documents"] = []
     if not rec:
         return d
+    r_row = await db.get(M.EsgActivityRecord, rec["id"])
+    if r_row is not None and r_row.origin == "ocr":
+        from ..intake.service import documents_for
+        d["documents"] = await documents_for(db, ctx.partition, r_row.aiFieldsJson)
     d["variance"] = _variance(rec["normalisedValue"], d["task"]["lastMonthValue"])
     d["ownSubmission"] = rec["makerId"] == ctx.user.id
     plant, metric, m = rec["plantId"], rec["metricCode"], date.fromisoformat(rec["periodMonth"])

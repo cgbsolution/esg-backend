@@ -1,0 +1,16 @@
+{
+  "docType": "FUEL_CARD",
+  "fields": {
+    "amountInr": 39560,
+    "cardNo": "XXXX XXXX XXXX 4417",
+    "periodEnd": "2026-05-31",
+    "periodStart": "2026-05-01",
+    "quantityL": 418.6,
+    "statementNo": "FC-2605-33012",
+    "vehicleNo": "KA 01 AB 1234"
+  },
+  "file": "fuel-card-2026-05.pdf",
+  "issuer": "SAMPLE FLEET FUEL CARD",
+  "siteSlot": null,
+  "tod": []
+}

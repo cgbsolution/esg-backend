@@ -1,0 +1,14 @@
+{
+  "docType": "WASTE_MANIFEST",
+  "fields": {
+    "disposalRoute": "Co-processing in cement kiln",
+    "documentDate": "2026-05-18",
+    "documentNo": "KA/HW/2026/00418",
+    "quantityT": 3.42,
+    "wasteDescription": "ETP sludge (Schedule I, 35.3)"
+  },
+  "file": "hazardous-form10-2026-05.pdf",
+  "issuer": "FORM 10",
+  "siteSlot": null,
+  "tod": []
+}

@@ -1,0 +1,15 @@
+{
+  "docType": "DIESEL_INVOICE",
+  "fields": {
+    "amountInr": 180240,
+    "invoiceDate": "2026-05-14",
+    "invoiceNo": "SHS/26-27/0418",
+    "product": "High Speed Diesel (HSD) BS-VI",
+    "quantityL": 2000,
+    "rateInrPerL": 90.12
+  },
+  "file": "diesel-hsd-2026-05.pdf",
+  "issuer": "SAMPLE HSD SUPPLIERS",
+  "siteSlot": null,
+  "tod": []
+}

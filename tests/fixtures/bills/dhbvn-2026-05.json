@@ -1,0 +1,24 @@
+{
+  "docType": "ELECTRICITY_BILL",
+  "fields": {
+    "amountInr": 205918,
+    "billDate": "2026-06-04",
+    "billNo": "DHB/2605/44812",
+    "consumerNo": "DH-77310942",
+    "energyChargesInr": 203154,
+    "kvah": 29100,
+    "maxDemandKva": 74,
+    "meterNo": "HR4471093",
+    "periodEnd": "2026-05-31",
+    "periodStart": "2026-05-01",
+    "powerFactor": 0.95,
+    "sanctionedDemandKva": 90,
+    "tariffInrPerKwh": 7.35,
+    "taxInr": 2764,
+    "unitsKwh": 27640
+  },
+  "file": "dhbvn-2026-05.pdf",
+  "issuer": "DHBVN",
+  "siteSlot": null,
+  "tod": []
+}

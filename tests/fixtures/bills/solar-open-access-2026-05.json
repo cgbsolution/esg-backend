@@ -1,0 +1,18 @@
+{
+  "docType": "OPEN_ACCESS_INVOICE",
+  "fields": {
+    "amountInr": 460840,
+    "consumerNo": "OA-KA-55102",
+    "energyChargesInr": 460840,
+    "invoiceDate": "2026-06-07",
+    "invoiceNo": "SSD/OA/2605/118",
+    "periodEnd": "2026-05-31",
+    "periodStart": "2026-05-01",
+    "tariffInrPerKwh": 4.1,
+    "unitsKwh": 112400
+  },
+  "file": "solar-open-access-2026-05.pdf",
+  "issuer": "SAMPLE SOLAR DEVELOPER PVT LTD",
+  "siteSlot": null,
+  "tod": []
+}

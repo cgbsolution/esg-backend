@@ -14,6 +14,7 @@ import asyncio
 import ipaddress
 import os
 import socket
+import uuid
 
 import httpx
 import pytest
@@ -78,7 +79,7 @@ def test_demo_paths_work_offline():
             if open_grid:
                 pdf = open(os.path.join(os.environ["ESG_DATA_DIR"], "demo-uploads", "electricity-bill-KTW-S01-2026-05.pdf"), "rb").read()
                 up = await c.post(f"/api/esg/tasks/{open_grid[0]['id']}/evidence", headers=maker,
-                                  files={"file": ("offline-test-bill.pdf", pdf + b"%offline-test", "application/pdf")})
+                                  files={"file": ("offline-test-bill.pdf", pdf + b"%offline-test-" + uuid.uuid4().hex.encode(), "application/pdf")})
                 assert up.status_code == 200, up.text
                 ex = await c.post(f"/api/esg/tasks/{open_grid[0]['id']}/extract", headers=maker, json={"evidenceId": up.json()["id"]})
                 assert ex.status_code == 200, ex.text

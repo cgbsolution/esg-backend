@@ -1,0 +1,15 @@
+{
+  "docType": "REC_STATEMENT",
+  "fields": {
+    "certificateId": "IREC-RS-2026-000731",
+    "periodEnd": "2026-06-30",
+    "periodStart": "2026-04-01",
+    "quantityMwh": 950,
+    "registry": "I-REC Standard (sample registry)",
+    "technology": "Solar PV"
+  },
+  "file": "irec-redemption-2026-q1.pdf",
+  "issuer": "SAMPLE I-REC REDEMPTION STATEMENT",
+  "siteSlot": null,
+  "tod": []
+}

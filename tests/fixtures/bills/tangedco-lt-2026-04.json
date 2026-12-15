@@ -1,0 +1,21 @@
+{
+  "docType": "ELECTRICITY_BILL",
+  "fields": {
+    "amountInr": 183815.1,
+    "billDate": "2026-06-08",
+    "billNo": "TN2606-00931",
+    "consumerNo": "SC-0912-3456",
+    "energyChargesInr": 175062,
+    "meterNo": "TN8841207",
+    "periodEnd": "2026-06-02",
+    "periodStart": "2026-04-05",
+    "sanctionedDemandKva": 98,
+    "tariffInrPerKwh": 8.15,
+    "taxInr": 8753.1,
+    "unitsKwh": 21480
+  },
+  "file": "tangedco-lt-2026-04.pdf",
+  "issuer": "TANGEDCO",
+  "siteSlot": null,
+  "tod": []
+}

@@ -1,0 +1,15 @@
+{
+  "docType": "WASTE_MANIFEST",
+  "fields": {
+    "amountInr": 29520,
+    "disposalRoute": "Recycling",
+    "documentDate": "2026-05-26",
+    "documentNo": "STR/2605/0193",
+    "quantityKg": 2460,
+    "wasteDescription": "Fabric cuttings (cotton/poly blend)"
+  },
+  "file": "recycler-fabric-2026-05.pdf",
+  "issuer": "SAMPLE TEXTILE RECYCLERS",
+  "siteSlot": null,
+  "tod": []
+}

@@ -1,0 +1,29 @@
+{
+  "docType": "ELECTRICITY_BILL",
+  "fields": {
+    "amountInr": 3179860.23,
+    "billDate": "2026-06-19",
+    "billNo": "BS2606-121877",
+    "consumerNo": "HTB-58213",
+    "energyChargesInr": 2756752.5,
+    "kvah": 347526,
+    "maxDemandKva": 471,
+    "meterNo": "BM7731042",
+    "periodEnd": "2026-06-15",
+    "periodStart": "2026-05-16",
+    "powerFactor": 0.95,
+    "sanctionedDemandKva": 500,
+    "solarExportKwh": 4820,
+    "tariffInrPerKwh": 8.35,
+    "taxInr": 248107.73,
+    "unitsKwh": 330150
+  },
+  "file": "bescom-ht-2026-05.pdf",
+  "issuer": "BESCOM",
+  "siteSlot": "S08",
+  "tod": [
+    82540,
+    165070,
+    82540
+  ]
+}

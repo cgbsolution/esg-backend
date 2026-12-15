@@ -19,7 +19,7 @@ from datetime import date
 from ..formatting import month as month_label
 from ..formatting import num
 
-ENGINE_VERSION = "1"
+ENGINE_VERSION = "2"  # 2: a field a person ticked as checked counts as checked; metricValue from bill reading
 BLOCK, WARN = "BLOCK", "WARN"
 
 
@@ -52,7 +52,9 @@ RULES: dict[str, RuleSpec] = {r.code: r for r in [
 # Which bill field holds the figure an entry should match.
 OCR_VALUE_FIELD = {"ELEC_GRID_KWH": "unitsKwh", "ELEC_PPA_KWH": "unitsKwh", "ELEC_SOLAR_KWH": "unitsKwh",
                    "DG_DIESEL_L": "quantityL", "WATER_MUNICIPAL_KL": "quantityKl", "WATER_TANKER_KL": "quantityKl"}
-OCR_KEY_FIELDS = {"unitsKwh", "billingPeriod", "consumerNo", "quantityL", "quantityKl", "amountInr", "billNo"}
+# Bill reading (WS2A) writes ``metricValue``: what the bills say for this measure and month, after splitting the period.
+OCR_KEY_FIELDS = {"unitsKwh", "billingPeriod", "consumerNo", "quantityL", "quantityKl", "amountInr", "billNo", "metricValue",
+                  "periodStart", "periodEnd", "invoiceNo", "invoiceDate", "quantityKg", "volumeScm", "volumeKl", "runHours", "quantityT"}
 
 # Units a thousand times larger and smaller, for the unit-error suggestion.
 BIGGER = {"kWh": "MWh", "L": "kL", "kg": "t", "kL": "ML", "t": "kt", "scm": "thousand scm", "h": None, "pcs": None}
@@ -280,12 +282,12 @@ def evaluate(e: Entry, th: Thresholds = DEFAULTS) -> list[Finding]:
     if e.ocr:
         enabled, _, t = on("OCR_LOW_CONFIDENCE")
         weak = sorted(k for k, f in e.ocr_fields.items()
-                      if k in OCR_KEY_FIELDS and not f.get("corrected") and f.get("confidence") is not None and f["confidence"] < (t or 0.85))
+                      if k in OCR_KEY_FIELDS and not (f.get("corrected") or f.get("checked")) and f.get("confidence") is not None and f["confidence"] < (t or 0.85))
         if enabled and weak:
             add("OCR_LOW_CONFIDENCE", min(e.ocr_fields[k]["confidence"] for k in weak), t, 1.0,
                 f"Read from the bill with low confidence and not checked by a person: {', '.join(weak)}.")
         enabled, _, t = on("EVIDENCE_VALUE_MISMATCH")
-        fld = e.ocr_fields.get(OCR_VALUE_FIELD.get(e.metric_code, ""))
+        fld = e.ocr_fields.get("metricValue") or e.ocr_fields.get(OCR_VALUE_FIELD.get(e.metric_code, ""))
         read = fld.get("value") if fld else None
         if enabled and isinstance(read, (int, float)) and read > 0:
             pct = abs(e.value - read) * 100 / read
