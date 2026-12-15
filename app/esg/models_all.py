@@ -4,7 +4,8 @@ from app.models import benefit, module_toggle, plant, safety, user  # noqa: F401
 
 from . import models as _core
 from . import models_platform as _platform
+from . import models_connectors as _connectors
 from . import models_intake as _intake
 from . import models_quality as _quality
 
-ALL_TABLES = [*_core.ESG_TABLES, *_platform.PLATFORM_TABLES, *_quality.QUALITY_TABLES, *_intake.INTAKE_TABLES]
+ALL_TABLES = [*_core.ESG_TABLES, *_platform.PLATFORM_TABLES, *_quality.QUALITY_TABLES, *_intake.INTAKE_TABLES, *_connectors.CONNECTOR_TABLES]

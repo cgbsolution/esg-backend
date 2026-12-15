@@ -19,7 +19,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models._base import gen_id
-from app.models.user import Permission, RolePermission, User, UserRole
+from app.models.user import Permission, Role, RolePermission, User, UserRole
 
 from .jobs import job
 from .models_platform import EsgNotification, EsgOutboxEmail
@@ -32,6 +32,14 @@ async def people_with(db: AsyncSession, partition: str, permission: str) -> list
     q = (select(User).join(UserRole, UserRole.userId == User.id).join(RolePermission, RolePermission.roleId == UserRole.roleId)
          .join(Permission, Permission.id == RolePermission.permissionId)
          .where(User.id.in_(ids), User.isActive, Permission.code == permission).distinct().order_by(User.email))
+    return list((await db.execute(q)).scalars())
+
+
+async def people_in_role(db: AsyncSession, partition: str, role_code: str) -> list[User]:
+    """Active people of a tenant who hold a role, e.g. ESG_SUSTAINABILITY_LEAD."""
+    ids = await tenant_user_ids(db, partition)
+    q = (select(User).join(UserRole, UserRole.userId == User.id).join(Role, Role.id == UserRole.roleId)
+         .where(User.id.in_(ids), User.isActive, Role.code == role_code).distinct().order_by(User.email))
     return list((await db.execute(q)).scalars())
 
 

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .. import models as M
 from .. import models_platform as P
+from .. import models_connectors as C
 from .. import models_intake as I
 from .. import models_quality as Q
 from . import add_columns, create_tables, step
@@ -115,3 +116,9 @@ async def quality(conn: AsyncConnection) -> None:
 async def intake(conn: AsyncConnection) -> None:
     """Bills read into drafts: the documents, what was read against what was kept, and each site's meters."""
     await create_tables(conn, I.INTAKE_TABLES)
+
+
+@step("0006_connectors")
+async def connectors(conn: AsyncConnection) -> None:
+    """ERP, HRMS and meter connectors: mapping templates and their versions, connectors, runs and every source row."""
+    await create_tables(conn, C.CONNECTOR_TABLES)

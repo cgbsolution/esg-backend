@@ -446,9 +446,9 @@ async def review_inbox(state: str = Query("SUBMITTED", pattern="^(SUBMITTED|RETU
         q = q.where(M.EsgDataTask.periodMonth >= lo, M.EsgDataTask.periodMonth <= hi)
     tasks = (await db.execute(q.order_by(M.EsgDataTask.periodMonth, M.EsgDataTask.metricCode))).scalars().all()
     sites = await site_map(db, ctx.partition)
-    names = await user_names(db, {t.assigneeId for t in tasks} | {t.checkerId for t in tasks})
     recs = {r.id: r for r in (await db.execute(select(M.EsgActivityRecord).where(
         M.EsgActivityRecord.id.in_([t.currentRecordId for t in tasks if t.currentRecordId] or ["-"])))).scalars()}
+    names = await user_names(db, {t.assigneeId for t in tasks} | {t.checkerId for t in tasks} | {r.makerId for r in recs.values()})
     # last month and the same month last year, for the change columns
     want = {(r.plantId, r.metricCode, _shift(r.periodMonth, k)) for r in recs.values() for k in (-1, -12)}
     prior: dict[tuple, float] = {}
@@ -480,7 +480,7 @@ async def review_inbox(state: str = Query("SUBMITTED", pattern="^(SUBMITTED|RETU
                      "ownSubmission": own, "aiAssisted": r.aiAssisted, "evidenceCount": len(r.evidenceIds or []),
                      "lastMonth": lm, "lastYear": ly, "momPct": _pct(r.normalisedValue, lm), "yoyPct": _pct(r.normalisedValue, ly),
                      "flags": flags, "worst": _worst(flags), "origin": r.origin, "ocr": bool(r.aiAssisted or r.origin == "ocr"),
-                     "supplier": r.origin == "supplier_portal",
+                     "supplier": r.origin == "supplier_portal", "connector": r.origin in ("connector", "hrms"),
                      "evidence": {"id": e.id, "name": e.originalName, "mimeType": e.mimeType} if e else None,
                      "approvalReasonCode": r.approvalReasonCode, "approvalJustification": r.approvalJustification,
                      "eligibleForBulk": state == "SUBMITTED" and not own and not flags and bool(r.evidenceIds)})
@@ -489,7 +489,7 @@ async def review_inbox(state: str = Query("SUBMITTED", pattern="^(SUBMITTED|RETU
     return {"items": out, "count": len(out), "flagsOn": flags_on,
             "counts": {"blocked": sum(1 for x in out if x["worst"] == BLOCK), "warnings": sum(1 for x in out if x["worst"] == WARN),
                        "clean": sum(1 for x in out if x["worst"] is None), "ocr": sum(1 for x in out if x["ocr"]),
-                       "supplier": sum(1 for x in out if x["supplier"])},
+                       "supplier": sum(1 for x in out if x["supplier"]), "connector": sum(1 for x in out if x["connector"])},
             "reasonCodes": [{"code": k, "label": v} for k, v in REASON_CODES.items()]}
 
 
@@ -501,13 +501,16 @@ async def review_detail(task_id: str, ctx: EsgCtx = Depends(require_esg("ESG.CHE
     d["reasonCodes"] = [{"code": k, "label": v} for k, v in REASON_CODES.items()]
     d["flagsOn"] = bool(ctx.flags.get("ff_anomaly"))
     d["peerBasis"], d["siteType"] = "absolute", None
-    d["documents"] = []
+    d["documents"], d["connector"] = [], None
     if not rec:
         return d
     r_row = await db.get(M.EsgActivityRecord, rec["id"])
     if r_row is not None and r_row.origin == "ocr":
         from ..intake.service import documents_for
         d["documents"] = await documents_for(db, ctx.partition, r_row.aiFieldsJson)
+    if r_row is not None and r_row.origin in ("connector", "hrms"):
+        from ..connectors.service import provenance
+        d["connector"] = await provenance(db, r_row)
     d["variance"] = _variance(rec["normalisedValue"], d["task"]["lastMonthValue"])
     d["ownSubmission"] = rec["makerId"] == ctx.user.id
     plant, metric, m = rec["plantId"], rec["metricCode"], date.fromisoformat(rec["periodMonth"])

@@ -39,10 +39,18 @@ async def site_map(db: AsyncSession, partition: str) -> dict[str, dict]:
 
 
 async def user_names(db: AsyncSession, ids: set[str | None]) -> dict[str, str]:
+    """Names for user ids. A connector files entries as ``connector:<id>``; it is named "<connector> (connector)"."""
     ids = {i for i in ids if i}
     if not ids:
         return {}
-    return {u: n for u, n in (await db.execute(select(User.id, User.name).where(User.id.in_(ids)))).all()}
+    out = {u: n for u, n in (await db.execute(select(User.id, User.name).where(User.id.in_(ids)))).all()}
+    bots = {i.split(":", 1)[1]: i for i in ids if i.startswith("connector:")}
+    if bots:
+        from .models_connectors import EsgConnector
+
+        for cid, name in (await db.execute(select(EsgConnector.id, EsgConnector.name).where(EsgConnector.id.in_(bots)))).all():
+            out[bots[cid]] = f"{name} (connector)"
+    return out
 
 
 def metric_meta(code: str) -> dict:

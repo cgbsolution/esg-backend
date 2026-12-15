@@ -2,3 +2,4 @@
 from .. import notify  # noqa: F401
 from ..quality import service as _quality  # noqa: F401
 from ..intake import service as _intake  # noqa: F401
+from ..connectors import service as _connectors  # noqa: F401
