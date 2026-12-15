@@ -45,6 +45,14 @@ def test_units_resolve_through_the_map_and_common_spellings():
     assert MP.resolve_unit("GAL", "L") is None and MP.resolve_unit("kg", "L") is None
 
 
+def test_conversion_notes_use_indian_grouping_and_never_exponents():
+    from app.esg.units import to_canonical
+    assert to_canonical(3.1, "kL", "L").note == "3.1 kL × 1,000 = 3,100 L"
+    assert to_canonical(1500, "kL", "L").note == "1,500 kL × 1,000 = 15,00,000 L"
+    assert to_canonical(250, "mL", "L").note == "250 mL × 0.001 = 0.25 L"
+    assert to_canonical(0.5, "MWh", "kWh").note == "0.5 MWh × 1,000 = 500 kWh"
+
+
 def test_entry_months_follow_the_metric_frequency():
     assert MP.entry_month("DG_DIESEL_L", date(2026, 6, 4)) == date(2026, 6, 1)
     assert MP.entry_month("HC_EMP_PERM_F", date(2026, 6, 4)) == date(2027, 3, 1)  # FY 2026-27

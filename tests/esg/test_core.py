@@ -91,7 +91,7 @@ def test_unit_conversion_is_logged(c):
     rec = r.json()
     assert rec["unit"] == "MWh" and rec["value"] == 0.5
     assert rec["normalisedUnit"] == "kWh" and rec["normalisedValue"] == 500
-    assert rec["conversionNote"] == "0.5 MWh × 1000 = 500 kWh"
+    assert rec["conversionNote"] == "0.5 MWh × 1,000 = 500 kWh"
     # an incompatible unit is rejected, never guessed
     bad = post(c, LEAD, "/records", json={"plantId": s["id"], "month": OPEN_MONTH, "metricCode": "ELEC_GRID_KWH", "value": 1, "unit": "kL"})
     assert bad.status_code == 422

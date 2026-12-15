@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .formatting import num
+
 # dimension -> {unit: factor to the dimension's base unit}
 _DIMENSIONS: dict[str, tuple[str, dict[str, float]]] = {
     "energy_elec": ("kWh", {"Wh": 0.001, "kWh": 1.0, "MWh": 1000.0, "GWh": 1_000_000.0}),
@@ -76,7 +78,8 @@ def to_canonical(value: float, unit: str, canonical: str) -> Converted:
         raise UnitError(f"'{unit}' cannot be converted to {canonical}. Allowed: {', '.join(table)}.")
     factor = table[unit] / table[canonical]
     out = float(value) * factor
-    return Converted(out, canonical, f"{value:g} {unit} × {factor:g} = {out:g} {canonical}")
+    # Indian grouping, never exponent notation: "1,500 kL × 1,000 = 15,00,000 L".
+    return Converted(out, canonical, f"{num(value, 6)} {unit} × {num(factor, 9)} = {num(out, 6)} {canonical}")
 
 
 def fmt_inr(value: float | None) -> str:
