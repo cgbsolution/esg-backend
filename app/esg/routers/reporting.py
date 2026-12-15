@@ -21,6 +21,7 @@ from ..access import EsgCtx, audit, require_esg
 from ..calc import S3_METHODS
 from ..catalog import CORE_ATTRIBUTES, RESULTS
 from ..common import result_label, user_names
+from ..formatting import num
 from ..frameworks import FRAMEWORK_LABELS, NARRATIVE_SLOTS, framework_view, runs_for_fys
 from ..units import fmt_inr
 from ..xbrl import build_instance
@@ -201,8 +202,8 @@ def _fmt(v, unit):
     if unit == "INR":
         return fmt_inr(v)
     if abs(v) >= 1000:
-        return f"{v:,.0f} {unit}"
-    return f"{v:,.2f} {unit}"
+        return f"{num(v, 0)} {unit}"
+    return f"{num(v, 2, trim=False)} {unit}"
 
 
 @router.get("/brsr/export.pdf")

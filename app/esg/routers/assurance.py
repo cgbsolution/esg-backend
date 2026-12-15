@@ -34,6 +34,7 @@ from app.models.user import Permission, RolePermission, User, UserRole
 
 from .. import models as M
 from ..access import EsgCtx, audit, fy_bounds, fy_of, require_esg
+from ..ai.client import AiError, drafting
 from ..ai_provider import Fact, get_provider, validate_citations
 from ..calc import run_calculation
 from ..catalog import METRIC_BY_CODE, METRICS, RESULTS
@@ -508,9 +509,10 @@ async def copilot_draft(body: DraftIn, ctx: EsgCtx = Depends(COPILOT), db: Async
     facts = _facts(picked)
     provider = get_provider(ctx.setting.aiProvider)
     try:
-        out = provider.draft_narrative(body.slotKey, title, facts)
-    except Exception as e:  # noqa: BLE001 — a provider outage must not 500 the screen
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The AI provider '{provider.name}' could not produce a draft: {e}") from e
+        out = await drafting(provider.name, "narrative", "1", lambda p: p.draft_narrative(body.slotKey, title, facts),
+                             partition=ctx.partition, text=json.dumps([title, [vars(f) for f in facts]]), user_id=ctx.user.id)
+    except AiError as e:  # a provider outage must not 500 the screen
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"No draft was produced. {e}") from e
     text, used = validate_citations(out.get("text") or "", facts)  # re-validate: never trust the provider
     refused = bool(out.get("refused")) or not facts
     cites = _cite_out(used, facts)
@@ -578,9 +580,10 @@ async def copilot_ask(body: AskIn, ctx: EsgCtx = Depends(COPILOT), db: AsyncSess
     facts = _facts(relevant)
     provider = get_provider(ctx.setting.aiProvider)
     try:
-        out = provider.answer(body.question, facts)
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The AI provider '{provider.name}' could not answer: {e}") from e
+        out = await drafting(provider.name, "fact_answer", "1", lambda p: p.answer(body.question, facts),
+                             partition=ctx.partition, text=json.dumps([body.question, [vars(f) for f in facts]]), user_id=ctx.user.id)
+    except AiError as e:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"There is no answer. {e}") from e
     text, used = validate_citations(out.get("text") or "", facts)
     refused = bool(out.get("refused")) or not used
     message = None

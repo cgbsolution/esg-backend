@@ -1,0 +1,18 @@
+{
+  "_TODO": "BUSINESS TEAM: replace every name, town and state below with the real site register. These are placeholders, not real sites. Keep the codes, or change them everywhere at once before the first load.",
+  "sites": [
+    {"code": "S01", "name": "Site 01 (name to be confirmed)", "town": "To be confirmed", "state": "Karnataka", "type": "MANUFACTURING", "has": ["solar"]},
+    {"code": "S02", "name": "Site 02 (name to be confirmed)", "town": "To be confirmed", "state": "Karnataka", "type": "MANUFACTURING", "has": ["solar"]},
+    {"code": "S03", "name": "Site 03 (name to be confirmed)", "town": "To be confirmed", "state": "Karnataka", "type": "MANUFACTURING", "has": ["ppa"]},
+    {"code": "S04", "name": "Site 04 (name to be confirmed)", "town": "To be confirmed", "state": "Karnataka", "type": "MANUFACTURING", "has": ["furnaceOil", "zld", "png", "etp"]},
+    {"code": "S05", "name": "Site 05 (name to be confirmed)", "town": "To be confirmed", "state": "Karnataka", "type": "MANUFACTURING", "has": []},
+    {"code": "S06", "name": "Site 06 (name to be confirmed)", "town": "To be confirmed", "state": "Karnataka", "type": "MANUFACTURING", "has": ["png"]},
+    {"code": "S07", "name": "Site 07 (name to be confirmed)", "town": "To be confirmed", "state": "Karnataka", "type": "MANUFACTURING", "has": []},
+    {"code": "S08", "name": "Site 08 (name to be confirmed)", "town": "To be confirmed", "state": "Tamil Nadu", "type": "MANUFACTURING", "has": ["solar"]},
+    {"code": "S09", "name": "Site 09 (name to be confirmed)", "town": "To be confirmed", "state": "Tamil Nadu", "type": "MANUFACTURING", "has": ["png"]},
+    {"code": "S10", "name": "Site 10 (name to be confirmed)", "town": "To be confirmed", "state": "Tamil Nadu", "type": "MANUFACTURING", "has": ["ppa"]},
+    {"code": "S11", "name": "Site 11 (name to be confirmed)", "town": "To be confirmed", "state": "Tamil Nadu", "type": "MANUFACTURING", "has": ["furnaceOil", "etp"]},
+    {"code": "CO", "name": "Corporate office (name to be confirmed)", "town": "To be confirmed", "state": "Karnataka", "type": "OFFICE", "headcount": 420},
+    {"code": "WH1", "name": "Warehouse 1 (name to be confirmed)", "town": "To be confirmed", "state": "Karnataka", "type": "WAREHOUSE", "headcount": 160}
+  ]
+}

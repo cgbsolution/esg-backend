@@ -1,0 +1,24 @@
+{
+  "_note": "Fictional sites. Codes become <codePrefix>-<code>.",
+  "sites": [
+    {"code": "S01", "name": "Unit 01 (Arkavathi Pete)", "town": "Arkavathi Pete", "state": "Karnataka", "type": "MANUFACTURING", "has": ["solar"]},
+    {"code": "S02", "name": "Unit 02 (Tungabhadra Halli)", "town": "Tungabhadra Halli", "state": "Karnataka", "type": "MANUFACTURING", "has": ["solar"]},
+    {"code": "S03", "name": "Unit 03 (Malaprabha Nagar)", "town": "Malaprabha Nagar", "state": "Karnataka", "type": "MANUFACTURING", "has": ["ppa"]},
+    {"code": "S04", "name": "Unit 04 (Sharavathi Kere)", "town": "Sharavathi Kere", "state": "Karnataka", "type": "MANUFACTURING", "has": ["furnaceOil", "zld", "png", "etp"]},
+    {"code": "S05", "name": "Unit 05 (Netravathi Pura)", "town": "Netravathi Pura", "state": "Karnataka", "type": "MANUFACTURING", "has": []},
+    {"code": "S06", "name": "Unit 06 (Kabini Halli)", "town": "Kabini Halli", "state": "Karnataka", "type": "MANUFACTURING", "has": ["png"]},
+    {"code": "S07", "name": "Unit 07 (Hemavathi Pete)", "town": "Hemavathi Pete", "state": "Karnataka", "type": "MANUFACTURING", "has": []},
+    {"code": "S08", "name": "Unit 08 (Yagachi Nagar)", "town": "Yagachi Nagar", "state": "Karnataka", "type": "MANUFACTURING", "has": ["solar"]},
+    {"code": "S09", "name": "Unit 09 (Suvarna Halli)", "town": "Suvarna Halli", "state": "Karnataka", "type": "MANUFACTURING", "has": ["png"]},
+    {"code": "S10", "name": "Unit 10 (Shimsha Pura)", "town": "Shimsha Pura", "state": "Karnataka", "type": "MANUFACTURING", "has": ["ppa"]},
+    {"code": "S11", "name": "Unit 11 (Vaigai Puram)", "town": "Vaigai Puram", "state": "Tamil Nadu", "type": "MANUFACTURING", "has": ["furnaceOil", "etp"]},
+    {"code": "S12", "name": "Unit 12 (Amaravathi Nagar)", "town": "Amaravathi Nagar", "state": "Tamil Nadu", "type": "MANUFACTURING", "has": ["solar"]},
+    {"code": "S13", "name": "Unit 13 (Bhavani Kottai)", "town": "Bhavani Kottai", "state": "Tamil Nadu", "type": "MANUFACTURING", "has": ["png", "etp"]},
+    {"code": "S14", "name": "Unit 14 (Noyyal Palayam)", "town": "Noyyal Palayam", "state": "Tamil Nadu", "type": "MANUFACTURING", "has": []},
+    {"code": "S15", "name": "Unit 15 (Siruvani Nagar)", "town": "Siruvani Nagar", "state": "Tamil Nadu", "type": "MANUFACTURING", "has": []},
+    {"code": "S16", "name": "Unit 16 (Kollidam Pettai)", "town": "Kollidam Pettai", "state": "Tamil Nadu", "type": "MANUFACTURING", "has": []},
+    {"code": "CO", "name": "Corporate Office (Arkavathi Pete)", "town": "Arkavathi Pete", "state": "Karnataka", "type": "OFFICE", "headcount": 420},
+    {"code": "WH1", "name": "Warehouse (Hosa Halli Logistics Park)", "town": "Hosa Halli", "state": "Karnataka", "type": "WAREHOUSE", "headcount": 160},
+    {"code": "WH2", "name": "Warehouse (Kongu Nagar Depot)", "town": "Kongu Nagar", "state": "Tamil Nadu", "type": "WAREHOUSE", "headcount": 140}
+  ]
+}

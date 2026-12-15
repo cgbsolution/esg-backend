@@ -14,6 +14,7 @@ from app.models.plant import Plant
 from app.models.user import User
 
 from .catalog import METRIC_BY_CODE, RESULTS
+from .formatting import month
 from .models import EsgActivityRecord, EsgCalculationRun, EsgSiteProfile
 
 
@@ -114,7 +115,7 @@ def read_bytes(key: str) -> bytes:
 
 
 def month_label(d: date | None) -> str | None:
-    return d.strftime("%b %Y") if d else None
+    return month(d) if d else None
 
 
 __all__ = ["FACTOR_PUBLISHED"]

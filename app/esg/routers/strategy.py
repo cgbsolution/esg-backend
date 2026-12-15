@@ -46,6 +46,7 @@ from app.services.modules import is_enabled_for_plant
 
 from .. import models as M
 from ..access import EsgCtx, audit, need_site, require_esg
+from ..formatting import day
 from ..common import site_map, user_names
 from ..progress import PROGRESS_METHOD, ProgressBook, all_fys, complete_fys, fy_label, fy_start, fy_totals, mission_progress, r3
 
@@ -330,7 +331,7 @@ def _p4_text(a: M.MaterialityAssessment, topics: dict[str, M.MaterialityTopic], 
     n_in, n_ex = sum(1 for r in resp if r.audience == "INTERNAL"), sum(1 for r in resp if r.audience == "EXTERNAL")
     lines = [
         f"{company} identified its material topics for {a.fy} through a double materiality assessment approved by {approver} "
-        f"on {_now():%d-%b-%Y}. {len(resp)} stakeholder survey responses were received — {n_in} internal ({grp('INTERNAL')}) and "
+        f"on {day(_now())}. {len(resp)} stakeholder survey responses were received — {n_in} internal ({grp('INTERNAL')}) and "
         f"{n_ex} external ({grp('EXTERNAL')}).",
         f"Impact materiality is the mean rating of external stakeholders and financial materiality the mean rating of internal "
         f"stakeholders on a 1–5 scale; a topic is material where either score is at least {a.impactThreshold:g} (impact) or "

@@ -12,7 +12,7 @@ import pytest
 from seed.esg_demo.generate import PASSWORD
 
 BASE = os.environ.get("ESG_API", "http://127.0.0.1:8021")
-LEAD, CFO = "sustainability.lead@kaveri.demo", "cfo@kaveri.demo"
+LEAD, CFO = "sustainability.lead@ktw.demo", "cfo@ktw.demo"
 
 
 @pytest.fixture(scope="module")
@@ -29,12 +29,12 @@ def auth(c, email):
 
 def test_wrong_password_and_unknown_account_look_the_same(c):
     a = c.post("/api/auth/login", json={"email": CFO, "password": "nope"})
-    b = c.post("/api/auth/login", json={"email": f"{uuid.uuid4().hex}@kaveri.demo", "password": "nope"})
+    b = c.post("/api/auth/login", json={"email": f"{uuid.uuid4().hex}@ktw.demo", "password": "nope"})
     assert a.status_code == b.status_code == 401 and a.json() == b.json()
 
 
 def test_repeated_failures_are_blocked(c):
-    email = f"{uuid.uuid4().hex}@kaveri.demo"
+    email = f"{uuid.uuid4().hex}@ktw.demo"
     codes = [c.post("/api/auth/login", json={"email": email, "password": "x"}).status_code for _ in range(9)]
     assert codes[:8] == [401] * 8 and codes[8] == 429
 

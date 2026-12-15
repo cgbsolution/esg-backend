@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.core.db import AsyncSessionLocal, engine
+from app.esg import jobs
 from app.esg.api import router as esg_router
 from app.routers.auth import router as auth_router
 from app.services import modules
@@ -38,6 +39,7 @@ app = FastAPI(
 )
 app.include_router(auth_router)
 app.include_router(esg_router)
+jobs.mount(app)
 
 
 @app.get("/health")

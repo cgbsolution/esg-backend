@@ -18,10 +18,10 @@ import pytest
 
 BASE = os.environ.get("ESG_API", "http://127.0.0.1:8021")
 PW = "demo123"
-PROC = "procurement.owner@kaveri.demo"
-LEAD = "sustainability.lead@kaveri.demo"
-HR = "hr.owner@kaveri.demo"
-MAKER = "contributor.s01@kaveri.demo"
+PROC = "procurement.owner@ktw.demo"
+LEAD = "sustainability.lead@ktw.demo"
+HR = "hr.owner@ktw.demo"
+MAKER = "contributor.s01@ktw.demo"
 
 ANSWERS_OK = [
     {"questionCode": "S1S2_TCO2E", "numericValue": 1234.5},

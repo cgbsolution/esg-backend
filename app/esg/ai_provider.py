@@ -1,9 +1,9 @@
-"""Single LLM interface for the ESG portal.
+"""Drafting interface: narratives and answers written from a list of facts.
 
-Every AI call in ESG goes through ``get_provider(name)``. Three implementations:
+Called through ``ai.client.drafting``, which logs the call. Three implementations:
 
 * ``mock``          deterministic fixtures, no network — the demo runs on this.
-* ``anthropic``     Anthropic Messages API (ANTHROPIC_API_KEY).
+* ``anthropic``     Claude through the official SDK.
 * ``azure_openai``  Azure OpenAI chat completions in an India region
                     (AZURE_OPENAI_ENDPOINT / AZURE_OPENAI_KEY / AZURE_OPENAI_DEPLOYMENT).
 
@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import httpx
+
+from .formatting import value
 
 BILL_FIELDS = ("consumerNo", "billingPeriod", "unitsKwh", "demandKva", "amountInr")
 
@@ -61,7 +63,7 @@ def _pdf_text(content: bytes) -> str:
 def _fmt(v: float | None, unit: str) -> str:
     if v is None:
         return "cannot be computed"
-    return f"{v:,.2f} {unit}" if abs(v) < 1000 else f"{v:,.0f} {unit}"
+    return value(v, unit)
 
 
 def validate_citations(text: str, facts: list[Fact]) -> tuple[str, list[str]]:
@@ -206,20 +208,33 @@ class _HttpProvider:
 class AnthropicProvider(_HttpProvider):
     name = "anthropic"
 
+    def __init__(self) -> None:
+        self.model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+        self.usage = None
+
     def _chat(self, user: str) -> str:  # pragma: no cover - network
-        key = os.environ.get("ANTHROPIC_API_KEY")
-        if not key:
-            raise RuntimeError("ANTHROPIC_API_KEY is not set")
-        r = httpx.post("https://api.anthropic.com/v1/messages", timeout=60, headers={
-            "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json",
-        }, json={"model": os.environ.get("ESG_ANTHROPIC_MODEL", "claude-sonnet-5-5"), "max_tokens": 1500,
-                 "system": _SYSTEM, "messages": [{"role": "user", "content": user}]})
-        r.raise_for_status()
-        return "".join(b.get("text", "") for b in r.json().get("content", []))
+        import anthropic
+
+        from .ai.client import AiError, Usage
+
+        r = anthropic.Anthropic(timeout=120.0).beta.messages.create(
+            model=self.model, max_tokens=8000, system=_SYSTEM, messages=[{"role": "user", "content": user}],
+            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": {
+                "type": "object", "properties": {"text": {"type": "string"}, "refused": {"type": "boolean"}},
+                "required": ["text", "refused"], "additionalProperties": False}}},
+            fallbacks="default", betas=["server-side-fallback-2026-07-01"])
+        self.usage = Usage()
+        self.usage.add(r.usage)
+        if r.stop_reason in ("refusal", "max_tokens"):
+            raise AiError("The AI service gave no complete answer.")
+        return next(b.text for b in r.content if b.type == "text")
 
 
 class AzureOpenAIProvider(_HttpProvider):
     name = "azure_openai"
+
+    def __init__(self) -> None:
+        self.model = os.environ.get("AZURE_OPENAI_DEPLOYMENT", "azure")
 
     def _chat(self, user: str) -> str:  # pragma: no cover - network
         ep, key, dep = (os.environ.get("AZURE_OPENAI_ENDPOINT"), os.environ.get("AZURE_OPENAI_KEY"),

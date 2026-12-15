@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .access import fy_bounds, fy_of
 from .calc import FSet, load_sets, resolve_set
 from .catalog import METRIC_BY_CODE
+from .formatting import month, num
 from .models import (
     DQ_OPEN,
     DQ_RESOLVED,
@@ -58,7 +59,7 @@ RULES = {
 
 
 def _m(d: date) -> str:
-    return d.strftime("%b %Y")
+    return month(d)
 
 
 def _shift(d: date, months: int) -> date:
@@ -163,14 +164,14 @@ async def run_dq(db: AsyncSession, partition: str, months: list[date], site_name
         d, h = b.get("DG_DIESEL_L"), b.get("DG_RUN_HOURS")
         if d and d.normalisedValue > 0 and h is not None and h.normalisedValue == 0:
             add("DQ.DIESEL_DG_HOURS", plant_id=plant, period=m, metric_code="DG_DIESEL_L", records=[d.id, h.id],
-                diesel=f"{d.normalisedValue:,.0f}", **fmt)
+                diesel=num(d.normalisedValue, 0), **fmt)
         wd = sum(b[x].normalisedValue for x in ("WATER_BOREWELL_KL", "WATER_MUNICIPAL_KL", "WATER_TANKER_KL", "WATER_RAINWATER_KL") if x in b)
         rec = b["WATER_ZLD_RECOVERED_KL"].normalisedValue if "WATER_ZLD_RECOVERED_KL" in b else 0
         dis = b.get("WATER_DISCHARGE_KL")
         if dis and wd > 0 and dis.normalisedValue > wd + rec:
             add("DQ.WATER_BALANCE", plant_id=plant, period=m, metric_code="WATER_DISCHARGE_KL",
                 records=[dis.id] + [b[x].id for x in ("WATER_BOREWELL_KL", "WATER_MUNICIPAL_KL", "WATER_TANKER_KL", "WATER_RAINWATER_KL") if x in b],
-                discharge=f"{dis.normalisedValue:,.0f}", available=f"{wd + rec:,.0f}", **fmt)
+                discharge=num(dis.normalisedValue, 0), available=num(wd + rec, 0), **fmt)
         prof = profiles.get(plant)
         if m in closing and prof and prof.siteType == "MANUFACTURING" and "MANHOURS_H" not in b and any(k.startswith("ELEC_") for k in b):
             add("DQ.DENOMINATOR_MISSING", plant_id=plant, period=m, metric_code="MANHOURS_H", **fmt)

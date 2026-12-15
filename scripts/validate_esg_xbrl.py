@@ -11,7 +11,7 @@ Arelle lives in its OWN virtualenv (never the backend venv):
 
 Usage (backend venv python, from esg-portal/api):
     python -m scripts.validate_esg_xbrl [--fy "FY 2025-26"] [--api http://127.0.0.1:8021]
-        [--email sustainability.lead@kaveri.demo] [--out ...\\evidence\\xbrl-validation.txt]
+        [--email sustainability.lead@ktw.demo] [--out ...\\evidence\\xbrl-validation.txt]
         [--arelle ...\\arelle-venv\\Scripts\\arelleCmdLine.exe]
 
 Offline resolution: the generated schema imports the XBRL 2.1 instance schema
@@ -46,7 +46,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--fy", default="FY 2025-26")
     ap.add_argument("--api", default=os.environ.get("ESG_API", "http://127.0.0.1:8021"))
-    ap.add_argument("--email", default="sustainability.lead@kaveri.demo")
+    ap.add_argument("--email", default="sustainability.lead@ktw.demo")
     ap.add_argument("--password", default="demo123")
     ap.add_argument("--arelle", default=os.environ.get("ARELLE_CMD", DEFAULT_ARELLE))
     ap.add_argument("--out", default=DEFAULT_OUT)

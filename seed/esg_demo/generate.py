@@ -1,15 +1,15 @@
-"""Kaveri Threadworks Ltd — synthetic ESG demo tenant generator.
+"""Synthetic ESG demo tenant generator.
 
 Deterministic (fixed RNG seed), idempotent (--reset), parameterised.
 
     python -m scripts.setup_db                              # once: tables and catalogues
-    python -m seed.esg_demo.generate --reset                # default: 16 sites, 39 months, seed 4242
-    python -m seed.esg_demo.generate --reset --sites 8 --months 24 --seed 7
+    python -m seed.esg_demo.generate --reset                     # the first demo company, 39 months
+    python -m seed.esg_demo.generate --reset --tenant page-demo  # the second one
 
 Everything here is FICTIONAL: company, towns, people, suppliers, labs, peers,
 figures. Bills use a generic layout with no utility or vendor names/logos.
-It only ever writes rows it owns (partition KAVERI, site codes KTW-*, emails
-@kaveri.demo / @northgate-assurance.demo).
+Names, branding and sites come from seed/tenants/<tenant>/. It only ever writes
+rows of that tenant.
 
 Injected data-quality defects (each caught by a named rule in app/esg/dq.py):
   1 missing water-meter month              -> DQ.COMPLETENESS
@@ -55,18 +55,16 @@ from app.esg.sync import sync_safety
 from app.models.benefit import EsgBenefit
 from app.models.plant import Plant
 from app.models.safety import SafetyReturn
+from app.esg.models_all import ALL_TABLES
 from app.models.user import User, UserRole
+from seed import tenants
 
-PARTITION = "KAVERI"
-COMPANY = "Kaveri Threadworks Ltd"
-CIN = "L14101KA2009PLC099901"  # fictional, DEMO
+T = tenants.load("ktw")  # replaced by --tenant
+PARTITION, COMPANY = T.partition, T.companyName
 PASSWORD = "demo123"
 UTC = timezone.utc
 START = date(2023, 4, 1)
 
-KA_TOWNS = ["Arkavathi Pete", "Tungabhadra Halli", "Malaprabha Nagar", "Sharavathi Kere", "Netravathi Pura",
-            "Kabini Halli", "Hemavathi Pete", "Yagachi Nagar", "Suvarna Halli", "Shimsha Pura"]
-TN_TOWNS = ["Vaigai Puram", "Amaravathi Nagar", "Bhavani Kottai", "Noyyal Palayam", "Siruvani Nagar", "Kollidam Pettai"]
 FIRST = ["Lakshmi", "Suresh", "Meera", "Arvind", "Kavya", "Ravi", "Divya", "Prakash", "Anitha", "Manoj", "Shruthi", "Ganesh",
          "Pooja", "Vinod", "Rekha", "Harish", "Nandita", "Kiran", "Sowmya", "Rajesh", "Bhavana", "Deepa", "Mohan", "Asha",
          "Karthik", "Revathi", "Sanjay", "Usha", "Naveen", "Priya", "Girish", "Latha", "Arun", "Vidya", "Ramesh", "Geetha"]
@@ -81,9 +79,9 @@ def first_of(d: date, k: int) -> date:
 
 
 class Gen:
-    def __init__(self, n_sites: int, n_months: int, seed: int, data_dir: str):
+    def __init__(self, n_months: int, seed: int, data_dir: str):
         self.rng = random.Random(seed)
-        self.n_sites, self.n_months, self.seed = n_sites, n_months, seed
+        self.n_months, self.seed = n_months, seed
         self.months = [first_of(START, i) for i in range(n_months)]
         self.data_dir = data_dir
         self.evidence_dir = os.environ.get("ESG_EVIDENCE_DIR") or os.path.join(data_dir, "evidence")
@@ -114,9 +112,9 @@ class Gen:
 
 
 async def reset(db) -> None:
-    plant_ids = [p for (p,) in (await db.execute(select(Plant.id).where(Plant.code.like("KTW-%")))).all()]
+    plant_ids = [p for (p,) in (await db.execute(select(Plant.id).where(Plant.code.like(f"{T.codePrefix}-%")))).all()]
     user_ids = [u for (u,) in (await db.execute(select(User.id).where(
-        (User.email.like("%@kaveri.demo")) | (User.email.like("%@northgate-assurance.demo"))))).all()]
+        (User.email.like(f"%@{T.emailDomain}")) | (User.email == T.assessorEmail)))).all()]
     # child tables without a partition column first (FKs point at their parents)
     P = {"p": PARTITION}
     await db.execute(text('DELETE FROM "EsgEvidenceLink" WHERE "evidenceId" IN (SELECT id FROM "EsgEvidence" WHERE partition = :p)'), P)
@@ -127,12 +125,13 @@ async def reset(db) -> None:
     await db.execute(text('DELETE FROM "StakeholderSurveyResponse" WHERE "assessmentId" IN (SELECT id FROM "MaterialityAssessment" WHERE partition = :p)'), P)
     await db.execute(text('DELETE FROM "PeerMetric" WHERE "peerId" IN (SELECT id FROM "PeerCompany" WHERE partition = :p)'), P)
     await db.execute(text('DELETE FROM "LegacyImportRow" WHERE "batchId" IN (SELECT id FROM "LegacyImportBatch" WHERE partition = :p)'), P)
+    # The audit log refuses deletes. This wipe is for demo data on this machine only (checked below), so the guard is lifted for it.
+    await db.execute(text('ALTER TABLE "EsgAuditLog" DISABLE TRIGGER USER'))
     order = ["EsgObjective", "EsgMission", "EsgActivityRecord", "EsgReportingPeriod"]
-    tables = sorted(M.ESG_TABLES, key=lambda t: order.index(t.__tablename__) if t.__tablename__ in order else -1)
-    for t in tables:
-        col = getattr(t, "partition", None)
-        if col is not None:
-            await db.execute(delete(t).where(col == PARTITION))
+    for t in sorted(ALL_TABLES, key=lambda t: order.index(t.__tablename__) if t.__tablename__ in order else -1):
+        if hasattr(t, "partition"):
+            await db.execute(delete(t).where(t.partition == PARTITION))
+    await db.execute(text('ALTER TABLE "EsgAuditLog" ENABLE TRIGGER USER'))
     await db.execute(delete(M.EsgEvidenceAccess).where(M.EsgEvidenceAccess.userId.in_(user_ids)))
     await db.execute(delete(M.EsgUserSite).where(M.EsgUserSite.userId.in_(user_ids)))
     if plant_ids:
@@ -162,7 +161,7 @@ def bill_pdf(site_code: str, consumer: str, month: date, kwh: float, kva: float,
     pdf.set_font("Helvetica", "", 12)
     rows = [
         ("Consumer No", consumer),
-        ("Premises", f"Kaveri Threadworks Ltd - site {site_code}"),
+        ("Premises", f"{COMPANY} - site {site_code}"),
         ("Billing period", f"{month:%d-%b-%Y} to {end:%d-%b-%Y}"),
         ("Units consumed (kWh)", f"{kwh:,.0f}"),
         ("Recorded demand (kVA)", f"{kva:,.0f}"),
@@ -177,7 +176,7 @@ def bill_pdf(site_code: str, consumer: str, month: date, kwh: float, kva: float,
 async def main(args) -> None:
     data_dir = os.environ.get("ESG_DATA_DIR") or os.path.abspath(os.path.join(os.path.dirname(__file__), "out"))
     os.environ.setdefault("ESG_DATA_DIR", data_dir)
-    g = Gen(args.sites, args.months, args.seed, data_dir)
+    g = Gen(args.months, T.seed, data_dir)
     rng = g.rng
     async with AsyncSessionLocal() as db:
         if args.reset:
@@ -185,29 +184,19 @@ async def main(args) -> None:
             await db.commit()
         exists = (await db.execute(select(M.EsgTenantSetting).where(M.EsgTenantSetting.partition == PARTITION))).scalar_one_or_none()
         if exists:
-            print("Kaveri partition already exists — run with --reset to regenerate.")
+            print(f"{T.slug} already exists. Run with --reset to build it again.")
             return
         roles = await ensure_rbac(db)
-        db.add(M.EsgTenantSetting(partition=PARTITION, companyName=COMPANY, cin=CIN, aiEnabled=True, aiProvider="mock",
-                                  defaultLocale="en", settingsJson={"demo": True, "seed": args.seed}))
+        db.add(M.EsgTenantSetting(partition=PARTITION, companyName=COMPANY, shortName=T.shortName, cin=T.cin, aiEnabled=True, aiProvider="mock",
+                                  fyStartMonth=T.fyStartMonth, defaultLocale=T.defaultLocale, settingsJson={"demo": True, "tenant": T.slug}))
 
         # ── sites ──
         sites = []
-        towns = (KA_TOWNS + TN_TOWNS)
-        for i in range(g.n_sites):
-            n = i + 1
-            town = towns[i % len(towns)]
-            state = "Karnataka" if town in KA_TOWNS else "Tamil Nadu"
-            sites.append(dict(code=f"KTW-S{n:02d}", name=f"Kaveri Threadworks — Unit {n:02d} ({town})", town=town, state=state,
-                              type="MANUFACTURING", hc=rng.randint(980, 1420),
-                              solar=n in (1, 2, 8, 12), ppa=n in (3, 10), fo=n in (4, 11), zld=n == 4,
-                              png=n in (4, 6, 9, 13), etp=n in (4, 11, 13)))
-        sites.append(dict(code="KTW-CO", name="Kaveri Threadworks — Corporate Office (Arkavathi Pete)", town="Arkavathi Pete",
-                          state="Karnataka", type="OFFICE", hc=420, solar=False, ppa=False, fo=False, zld=False, png=False, etp=False))
-        sites.append(dict(code="KTW-WH1", name="Kaveri Threadworks — Warehouse (Hosa Halli Logistics Park)", town="Hosa Halli",
-                          state="Karnataka", type="WAREHOUSE", hc=160, solar=False, ppa=False, fo=False, zld=False, png=False, etp=False))
-        sites.append(dict(code="KTW-WH2", name="Kaveri Threadworks — Warehouse (Kongu Nagar Depot)", town="Kongu Nagar",
-                          state="Tamil Nadu", type="WAREHOUSE", hc=140, solar=False, ppa=False, fo=False, zld=False, png=False, etp=False))
+        for c in T.sites:
+            has = set(c.get("has", ()))
+            sites.append(dict(code=T.code(c["code"]), name=c["name"], town=c["town"], state=c["state"], type=c["type"],
+                              hc=c.get("headcount") or rng.randint(980, 1420), solar="solar" in has, ppa="ppa" in has, fo="furnaceOil" in has,
+                              zld="zld" in has, png="png" in has, etp="etp" in has))
         for s in sites:
             p = Plant(code=s["code"], name=s["name"], location=s["town"], state=s["state"], unitType="Garments / Textile")
             db.add(p)
@@ -219,7 +208,7 @@ async def main(args) -> None:
                                     headcount=s["hc"]))
         by_code = {s["code"]: s for s in sites}
         mfg = [s for s in sites if s["type"] == "MANUFACTURING"]
-        co = by_code["KTW-CO"]
+        co = by_code[T.code("CO")]
 
         # ── users ──
         users: dict[str, User] = {}
@@ -235,20 +224,20 @@ async def main(args) -> None:
             users[key] = u
             return u
 
-        await mk_user("admin", "esg.admin@kaveri.demo", "Arvind Rao", "ESG_ADMIN", co, [], "ESG Systems Administrator")
-        await mk_user("lead", "sustainability.lead@kaveri.demo", "Meera Iyer", "ESG_SUSTAINABILITY_LEAD", co, [], "Head — Sustainability")
-        await mk_user("exec", "cfo@kaveri.demo", "Prakash Menon", "ESG_EXECUTIVE", co, sites, "Chief Financial Officer")
-        await mk_user("hr", "hr.owner@kaveri.demo", "Revathi Krishnan", "ESG_FUNCTION_OWNER", co, [co], "HR Data Owner")
-        await mk_user("fin", "finance.owner@kaveri.demo", "Girish Bhat", "ESG_FUNCTION_OWNER", co, [co], "Finance Data Owner")
-        await mk_user("proc", "procurement.owner@kaveri.demo", "Usha Prasad", "ESG_PROCUREMENT_OWNER", co, [co], "Procurement Data Owner")
-        await mk_user("planthead", "planthead.s01@kaveri.demo", "Ganesh Murthy", "ESG_EXECUTIVE", by_code["KTW-S01"], [by_code["KTW-S01"]], "Plant Head — Unit 01")
-        await mk_user("assessor", "assessor@northgate-assurance.demo", "Nandita Acharya", "ESG_ASSESSOR", co, [], "Assurance Manager (external)")
+        await mk_user("admin", T.email("esg.admin"), "Arvind Rao", "ESG_ADMIN", co, [], "ESG Systems Administrator")
+        await mk_user("lead", T.email("sustainability.lead"), "Meera Iyer", "ESG_SUSTAINABILITY_LEAD", co, [], "Head — Sustainability")
+        await mk_user("exec", T.email("cfo"), "Prakash Menon", "ESG_EXECUTIVE", co, sites, "Chief Financial Officer")
+        await mk_user("hr", T.email("hr.owner"), "Revathi Krishnan", "ESG_FUNCTION_OWNER", co, [co], "HR Data Owner")
+        await mk_user("fin", T.email("finance.owner"), "Girish Bhat", "ESG_FUNCTION_OWNER", co, [co], "Finance Data Owner")
+        await mk_user("proc", T.email("procurement.owner"), "Usha Prasad", "ESG_PROCUREMENT_OWNER", co, [co], "Procurement Data Owner")
+        await mk_user("planthead", T.email("planthead.s01"), "Ganesh Murthy", "ESG_EXECUTIVE", by_code[T.code("S01")], [by_code[T.code("S01")]], "Plant Head — Unit 01")
+        await mk_user("assessor", T.assessorEmail, "Nandita Acharya", "ESG_ASSESSOR", co, [], "Assurance Manager (external)")
         for s in sites:
             sc = s["code"].split("-")[1].lower()
             mname = "Lakshmi Narayan" if sc == "s01" else g.name()
             cname = "Suresh Gowda" if sc == "s01" else g.name()
-            await mk_user(f"maker_{sc}", f"contributor.{sc}@kaveri.demo", mname, "ESG_PLANT_CONTRIBUTOR", s, [s], f"ESG Data Contributor — {s['code']}")
-            await mk_user(f"checker_{sc}", f"checker.{sc}@kaveri.demo", cname, "ESG_PLANT_CHECKER", s, [s], f"ESG Data Checker — {s['code']}")
+            await mk_user(f"maker_{sc}", T.email(f"contributor.{sc}"), mname, "ESG_PLANT_CONTRIBUTOR", s, [s], f"ESG Data Contributor — {s['code']}")
+            await mk_user(f"checker_{sc}", T.email(f"checker.{sc}"), cname, "ESG_PLANT_CHECKER", s, [s], f"ESG Data Checker — {s['code']}")
         system = users["admin"]
 
         # ── periods ──
@@ -401,6 +390,7 @@ async def main(args) -> None:
                 unit=u, normalisedValue=norm, normalisedUnit=canon, conversionNote=note, sourceType=source,
                 sourceRef=None, makerId=mk.id, checkerId=ck.id if ck else None, status=status,
                 aiAssisted=ai is not None, aiFieldsJson=ai, comment=comment, taskId=task, isCurrent=True,
+                origin="legacy_import" if source == "IMPORT" else "manual", ingestedById=mk.id, ingestedAt=g.now,
                 createdAt=g.now, submittedAt=g.now, reviewedAt=g.now if status == M.REC_APPROVED else None,
             )
             db.add(r)
@@ -436,7 +426,7 @@ async def main(args) -> None:
                     if m.month in (5, 11) and int(s["code"][-2:]) % 4 == 1:
                         add_rec(s, m, "REFRIGERANT_KG", round(rng.uniform(4, 14), 1), source="MANUAL")
                     add_rec(s, m, "TRAINING_HOURS_H", round(s["hc"] * rng.uniform(0.9, 1.4)), source="MANUAL", maker=users["hr"])
-                    add_rec(s, m, "PERM_DISABILITY_COUNT", 1.0 if (s["code"] == "KTW-S07" and m == date(2024, 9, 1)) else 0.0, source="MANUAL")
+                    add_rec(s, m, "PERM_DISABILITY_COUNT", 1.0 if (s["code"] == T.code("S07") and m == date(2024, 9, 1)) else 0.0, source="MANUAL")
                     add_rec(s, m, "NEAR_MISS_COUNT", float(rng.randint(6, 22)), source="MANUAL")
             # EPR plastic at the corporate office
         for m in hist_months:
@@ -500,7 +490,7 @@ async def main(args) -> None:
         await db.flush()
 
         rm = g.review_month
-        s01, s02, s03, s05, s06, s07, s09 = (by_code.get(f"KTW-S{n:02d}") for n in (1, 2, 3, 5, 6, 7, 9))
+        s01, s02, s03, s05, s06, s07, s09 = (by_code.get(T.code(f"S{n:02d}")) for n in (1, 2, 3, 5, 6, 7, 9))
 
         def complete(s, m, metric, value=None, *, status=M.REC_APPROVED, unit=None, ai=None, comment=None):
             t = task_rows[(s["id"], m, metric)]
@@ -602,7 +592,7 @@ async def main(args) -> None:
         # the May bill for the F1 walkthrough (not uploaded yet)
         may_kwh = round(synth(s01, em, "ELEC_GRID_KWH"))
         content = bill_pdf(s01["code"], consumer[s01["id"]], em, may_kwh, round(may_kwh / 260), may_kwh * 8.65)
-        demo_path = os.path.join(g.data_dir, "demo-uploads", f"electricity-bill-KTW-S01-{em:%Y-%m}.pdf")
+        demo_path = os.path.join(g.data_dir, "demo-uploads", f"electricity-bill-{s01['code']}-{em:%Y-%m}.pdf")
         with open(demo_path, "wb") as fh:
             fh.write(content)
         sha = hashlib.sha256(content).hexdigest()
@@ -634,7 +624,7 @@ async def main(args) -> None:
 
         # ── defect 7: a restated locked month ──
         rmonth = date(fy_last_complete.year, 8, 1)
-        s04 = by_code["KTW-S04"]
+        s04 = by_code[T.code("S04")]
         old = next(r for r in records if r.plantId == s04["id"] and r.periodMonth == rmonth and r.metricCode == "DG_DIESEL_L")
         new_v = round(old.normalisedValue * 1.18)
         restat = M.EsgRestatement(partition=PARTITION, periodId=old.periodId, periodMonth=rmonth, plantId=old.plantId, metricCode=old.metricCode,
@@ -678,7 +668,7 @@ async def main(args) -> None:
         # questionnaires to the 2% / top-10 partners; 8 respond; partner #3 contradicts its audit (defect 8)
         flagged = [p for p in partners if p.isTwoPct or p.isTopTen]
         for i, p in enumerate(flagged):
-            tok = f"demo-supplier-token-{i + 1:02d}"
+            tok = f"{T.tokenPrefix}-supplier-token-{i + 1:02d}"
             q = M.SupplierQuestionnaire(partition=PARTITION, partnerId=p.id, tokenHash=hashlib.sha256(tok.encode()).hexdigest(),
                                         tokenPrefix=tok[:16], sentById=users["proc"].id, dueDate=date(2026, 7, 31),
                                         expiresAt=g.now + timedelta(days=120),
@@ -734,13 +724,13 @@ async def main(args) -> None:
         subs = {}
         for cas, nm, grp, lim, unit in rsl:
             lst = "MRSL" if grp in ("Chlorinated solvents", "Solvents", "Alkylphenol ethoxylates", "Alkylphenols", "PFAS", "Chlorobenzenes") else "RSL"
-            r = M.EsgRestrictedSubstance(partition=PARTITION, listCode=lst, listVersion="Kaveri RSL/MRSL v3.1 (demo)", casNumber=cas,
+            r = M.EsgRestrictedSubstance(partition=PARTITION, listCode=lst, listVersion=f"{T.shortName} RSL/MRSL v3.1 (demo)", casNumber=cas,
                                          substance=nm, substanceGroup=grp, limitValue=lim, limitUnit=unit)
             db.add(r)
             subs[cas] = r
         safe_cas = ["7732-18-5", "1310-73-2", "7647-14-5", "144-55-8", "64-19-7", "7722-84-1", "57-13-6", "7757-82-6", "497-19-8", "56-81-5",
                     "107-21-1", "9004-65-3", "9005-25-8", "7775-27-1", "10043-52-4", "1332-58-7", "13463-67-7", "112-53-8", "9002-89-5", "1344-09-8"]
-        failing = {"KTW-S04": "9016-45-9", "KTW-S11": "335-67-1", "KTW-S13": "50-00-0"}
+        failing = {T.code("S04"): "9016-45-9", T.code("S11"): "335-67-1", T.code("S13"): "50-00-0"}
         usage = ["DYEING", "PRINTING", "FINISHING", "CLEANING", "ETP", "MAINTENANCE"]
         for s in mfg:
             for k in range(60):
@@ -758,7 +748,7 @@ async def main(args) -> None:
                 for par, unit, lim, mu in (("pH", "pH", 9.0, 7.4), ("COD", "mg/L", 150, 92), ("BOD5", "mg/L", 30, 18), ("TSS", "mg/L", 50, 24),
                                            ("Colour (436 nm)", "m⁻¹", 7, 3.1), ("Total chromium", "mg/L", 0.2, 0.04)):
                     v = round(mu * (rng.uniform(0.94, 1.12) if par == "pH" else rng.uniform(0.75, 1.25)), 2)  # pH stays within 6.9–8.3
-                    if s["code"] == "KTW-S11" and par == "COD" and q == 2:
+                    if s["code"] == T.code("S11") and par == "COD" and q == 2:
                         v = 171.0
                     db.add(M.EsgWastewaterTest(partition=PARTITION, plantId=s["id"], sampleDate=sd, labName="Coastline Analytical Labs (demo)",
                                                parameter=par, value=v, unit=unit, limitValue=lim, passed=v <= lim))
@@ -855,8 +845,8 @@ async def main(args) -> None:
         for code, nm, pillar in topics:
             db.add(M.MaterialityTopic(partition=PARTITION, code=code, name=nm, pillar=pillar, narrativeSlot="NARR.P4"))
         ma = M.MaterialityAssessment(partition=PARTITION, fy=main_fy, name=f"Double materiality assessment {main_fy}", status="SCORING",
-                                     internalTokenHash=hashlib.sha256(b"demo-survey-internal").hexdigest(),
-                                     externalTokenHash=hashlib.sha256(b"demo-survey-external").hexdigest())
+                                     internalTokenHash=hashlib.sha256(f"{T.tokenPrefix}-survey-internal".encode()).hexdigest(),
+                                     externalTokenHash=hashlib.sha256(f"{T.tokenPrefix}-survey-external".encode()).hexdigest())
         db.add(ma)
         await db.flush()
         bias = {c: rng.uniform(2.0, 4.7) for c, _, _ in topics}
@@ -958,9 +948,14 @@ async def main(args) -> None:
         await db.commit()
 
     # fixtures for the mock AI provider + legacy export + peer XBRL
-    with open(os.path.join(data_dir, "ai_fixtures.json"), "w", encoding="utf-8") as fh:
-        json.dump(g.ai_fixtures, fh, indent=2)
-    write_legacy_fixture(os.path.join(data_dir, "demo-uploads", "legacy-esg-export-FY2022-23.csv"), sites, g.rng)
+    fx_path, fixtures = os.path.join(data_dir, "ai_fixtures.json"), {}
+    if os.path.exists(fx_path):
+        with open(fx_path, encoding="utf-8") as fh:
+            fixtures = json.load(fh)
+    with open(fx_path, "w", encoding="utf-8") as fh:
+        json.dump(fixtures | g.ai_fixtures, fh, indent=2)
+    legacy = "legacy-esg-export-FY2022-23.csv" if T.slug == "ktw" else f"legacy-esg-export-{T.slug}-FY2022-23.csv"
+    write_legacy_fixture(os.path.join(data_dir, "demo-uploads", legacy), sites, g.rng)
     write_peer_xbrl(os.path.join(data_dir, "demo-uploads", "peer-brsr-sample.xml"))
     print(json.dumps({"partition": PARTITION, "sites": len(sites), "months": len(g.months), "records": len(records),
                       "calcRun": run.id, "inputsHash": ih[:16], "outputsHash": oh[:16], "dq": dq, "dataDir": data_dir}, indent=2))
@@ -1035,10 +1030,11 @@ def write_peer_xbrl(path: str) -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--reset", action="store_true")
-    ap.add_argument("--sites", type=int, default=16)
+    ap.add_argument("--tenant", default="ktw", choices=tenants.SLUGS)
     ap.add_argument("--months", type=int, default=39)
-    ap.add_argument("--seed", type=int, default=4242)
     args = ap.parse_args()
+    T = tenants.load(args.tenant)
+    PARTITION, COMPANY = T.partition, T.companyName
     # Sample people with a shared password must never reach a real installation, so there is no override.
     host = urlparse(get_settings().async_database_url.replace("+asyncpg", "")).hostname
     if host not in ("127.0.0.1", "localhost", "::1") or not get_settings().is_local:

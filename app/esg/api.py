@@ -2,8 +2,11 @@
 
 from fastapi import APIRouter
 
-from .routers import assurance, core, dashboards, reporting, strategy, value_chain
+from . import jobs
+from .routers import admin, assurance, core, dashboards, reporting, strategy, value_chain
 
 router = APIRouter()
-for _m in (core, reporting, value_chain, strategy, assurance, dashboards):
+for _m in (core, admin, reporting, value_chain, strategy, assurance, dashboards):
     router.include_router(_m.router)
+
+jobs.load_all()

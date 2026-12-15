@@ -18,11 +18,11 @@ import pytest
 
 BASE = os.environ.get("ESG_API", "http://127.0.0.1:8021")
 PW = "demo123"
-LEAD = "sustainability.lead@kaveri.demo"
-ADMIN = "esg.admin@kaveri.demo"
-EXEC = "cfo@kaveri.demo"
-PLANT_HEAD = "planthead.s01@kaveri.demo"
-MAKER = "contributor.s01@kaveri.demo"
+LEAD = "sustainability.lead@ktw.demo"
+ADMIN = "esg.admin@ktw.demo"
+EXEC = "cfo@ktw.demo"
+PLANT_HEAD = "planthead.s01@ktw.demo"
+MAKER = "contributor.s01@ktw.demo"
 ASSESSOR = "assessor@northgate-assurance.demo"
 FY = "FY 2025-26"
 FY_OPEN = "FY 2026-27"
@@ -121,7 +121,7 @@ def test_pdf_and_csv_exports(c):
 
 
 def test_narrative_needs_an_approver_other_than_the_author(c):
-    text = ("Kaveri Threadworks engages with policy makers only through its industry associations. "
+    text = ("KTW Garments engages with policy makers only through its industry associations. "
             "No political contributions were made during the year.")
     r = c.put("/api/esg/narratives", headers=auth(c, LEAD), json={"fy": FY, "slotKey": "NARR.P7", "text": text})
     assert r.status_code == 200, r.text

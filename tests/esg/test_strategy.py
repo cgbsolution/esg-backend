@@ -18,10 +18,10 @@ import pytest
 
 BASE = os.environ.get("ESG_API", "http://127.0.0.1:8021")
 PW = "demo123"
-LEAD = "sustainability.lead@kaveri.demo"
-ADMIN = "esg.admin@kaveri.demo"
-EXEC = "cfo@kaveri.demo"
-MAKER = "contributor.s01@kaveri.demo"
+LEAD = "sustainability.lead@ktw.demo"
+ADMIN = "esg.admin@ktw.demo"
+EXEC = "cfo@ktw.demo"
+MAKER = "contributor.s01@ktw.demo"
 
 
 @pytest.fixture(scope="module")
@@ -101,7 +101,7 @@ def test_recorder_cannot_validate_own_benefit(c):
     if not pend:
         pytest.skip("no pending benefit left on M2.1 (re-seed restores them)")
     b = pend[0]
-    email = f"contributor.{b['siteCode'][-3:].lower()}@kaveri.demo"  # the seed's project owner for that unit
+    email = f"contributor.{b['siteCode'][-3:].lower()}@ktw.demo"  # the seed's project owner for that unit
     r = c.post(f"/api/esg/benefits/{b['benefitId']}/validate", headers=auth(c, email), json={"accept": True, "realizedValue": 10})
     assert r.status_code == 403, r.text
     # the recorder's own view shows the separation-of-duties blocker

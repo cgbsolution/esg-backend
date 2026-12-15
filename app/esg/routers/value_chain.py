@@ -39,6 +39,7 @@ from app.services.modules import is_enabled_for_plant
 
 from .. import models as M
 from ..access import EsgCtx, audit, client_ip, require_esg
+from ..formatting import day, num
 from ..common import site_map, store_bytes, user_names
 from ..dq import run_dq
 
@@ -732,7 +733,7 @@ async def chemistry_screen(ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), d
             capa = M.EsgIssueCapa(
                 partition=ctx.partition, refNo=f"ESG-CAPA-{next_no:04d}", sourceKind="CHEMISTRY", sourceId=c.id, plantId=c.plantId,
                 title=f"{hit.listCode} substance {hit.substance} (CAS {cas}) in {c.productName} at {site.get('code', '')}",
-                action=(f"Quarantine remaining stock of {c.productName} ({c.quantityKg:,.0f} kg, supplier {c.supplierName}); obtain a "
+                action=(f"Quarantine remaining stock of {c.productName} ({num(c.quantityKg, 0)} kg, supplier {c.supplierName}); obtain a "
                         f"{hit.listCode}-conformant substitute and a fresh conformance declaration; re-test affected lots against the "
                         f"{hit.listVersion} limit ({hit.limitValue} {hit.limitUnit or ''}); update the chemical inventory."),
                 ownerName=checkers.get(c.plantId) or ctx.user.name, dueDate=_today() + timedelta(days=30), status="OPEN")
@@ -872,7 +873,7 @@ async def chemistry_capa_close(capa_id: str, body: CloseIn, ctx: EsgCtx = Depend
     if c.status != "OPEN":
         raise HTTPException(status.HTTP_409_CONFLICT, "This CAPA is already closed")
     c.status = "CLOSED"
-    c.action = f"{c.action}\n\nClosed {_today():%d-%b-%Y} by {ctx.user.name}: {body.note.strip()}"
+    c.action = f"{c.action}\n\nClosed {day(_today())} by {ctx.user.name}: {body.note.strip()}"
     await audit(db, ctx.partition, ctx.user, "CAPA_CLOSE", "EsgIssueCapa", c.id, {"refNo": c.refNo, "note": body.note.strip()})
     await db.commit()
     sm = await site_map(db, ctx.partition)

@@ -68,8 +68,8 @@ def test_demo_paths_work_offline():
                 assert r.status_code == 200, r.text
                 return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
-            lead = await login("sustainability.lead@kaveri.demo")
-            maker = await login("contributor.s16@kaveri.demo")  # not Unit 01: its May grid task is the F1 demo item
+            lead = await login("sustainability.lead@ktw.demo")
+            maker = await login("contributor.s16@ktw.demo")  # not Unit 01: its May grid task is the F1 demo item
             me = (await c.get("/api/esg/me", headers=lead)).json()
             assert me["aiProvider"] == "mock"
             # AI extraction on a stored bill (mock provider, fixture or PDF-text path)

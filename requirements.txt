@@ -10,6 +10,8 @@ PyJWT==2.14.0
 bcrypt==4.0.1
 python-multipart==0.0.32
 httpx==0.28.1
+anthropic==2.21.0
+inngest==0.5.20
 openpyxl==3.1.5
 pypdf==6.19.0
 defusedxml==0.7.1

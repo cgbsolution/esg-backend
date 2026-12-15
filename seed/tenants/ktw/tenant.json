@@ -1,0 +1,15 @@
+{
+  "partition": "KAVERI",
+  "companyName": "KTW Garments Ltd",
+  "shortName": "KTW",
+  "cin": "L14101KA2009PLC099901",
+  "codePrefix": "KTW",
+  "emailDomain": "ktw.demo",
+  "assessorEmail": "assessor@northgate-assurance.demo",
+  "fyStartMonth": 4,
+  "defaultLocale": "en",
+  "seed": 4242,
+  "tokenPrefix": "demo",
+  "apparel": true,
+  "_note": "Fictional company. 'partition' is the internal tenant key of the first demo and is never shown."
+}

@@ -23,11 +23,11 @@ import pytest
 
 BASE = os.environ.get("ESG_API", "http://127.0.0.1:8021")
 PW = "demo123"
-LEAD = "sustainability.lead@kaveri.demo"
-ADMIN = "esg.admin@kaveri.demo"
-MAKER = "contributor.s01@kaveri.demo"
-MAKER2 = "contributor.s02@kaveri.demo"
-CHECKER16 = "checker.s16@kaveri.demo"
+LEAD = "sustainability.lead@ktw.demo"
+ADMIN = "esg.admin@ktw.demo"
+MAKER = "contributor.s01@ktw.demo"
+MAKER2 = "contributor.s02@ktw.demo"
+CHECKER16 = "checker.s16@ktw.demo"
 OPEN_MONTH = "2026-06"
 LOCKED_MONTH = "2026-03"
 PYTEST_DRAFT = "pytest: drafter-not-approver check (never published)"

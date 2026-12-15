@@ -1,0 +1,15 @@
+{
+  "partition": "PAGE_DEMO",
+  "companyName": "Page Demo (sample data)",
+  "shortName": "Page Demo",
+  "cin": null,
+  "codePrefix": "PAGE",
+  "emailDomain": "page.demo",
+  "assessorEmail": "assessor.page@northgate-assurance.demo",
+  "fyStartMonth": 4,
+  "defaultLocale": "en",
+  "seed": 5151,
+  "tokenPrefix": "page",
+  "apparel": true,
+  "_TODO": "BUSINESS TEAM: legal name, CIN, logo and site register. All figures are generated; none come from the company."
+}

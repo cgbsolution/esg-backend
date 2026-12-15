@@ -22,10 +22,10 @@ import pytest
 
 BASE = os.environ.get("ESG_API", "http://127.0.0.1:8021")
 PW = "demo123"
-LEAD = "sustainability.lead@kaveri.demo"
-ADMIN = "esg.admin@kaveri.demo"
+LEAD = "sustainability.lead@ktw.demo"
+ADMIN = "esg.admin@ktw.demo"
 ASSESSOR = "assessor@northgate-assurance.demo"
-MAKER = "contributor.s01@kaveri.demo"
+MAKER = "contributor.s01@ktw.demo"
 DATA = os.environ.get("ESG_DATA_DIR", str(Path(__file__).resolve().parents[2] / ".runtime" / "data"))
 LEGACY_CSV = os.path.join(DATA, "demo-uploads", "legacy-esg-export-FY2022-23.csv")
 PEER_XML = os.path.join(DATA, "demo-uploads", "peer-brsr-sample.xml")

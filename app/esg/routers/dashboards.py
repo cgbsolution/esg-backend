@@ -32,6 +32,7 @@ from .. import models as M
 from ..access import EsgCtx, require_esg
 from ..catalog import METRIC_BY_CODE, RESULTS
 from ..common import month_label, result_label, site_map, user_names
+from ..formatting import month_short
 from ..frameworks import runs_for_fys
 from ..progress import PROGRESS_METHOD, STATUSES, mission_progress
 from .reporting import _default_fy
@@ -212,7 +213,7 @@ async def plant(plantId: str | None = None, fy: str | None = None, ctx: EsgCtx =
                        "yoyPct": _yoy(cv, pv)})
     trend = []
     for mth in sorted(monthly):
-        row = {"month": mth.isoformat(), "label": mth.strftime("%b %y")}
+        row = {"month": mth.isoformat(), "label": month_short(mth)}
         for code in codes:
             r = monthly[mth].get(code)
             row[code] = round(r.value, 3) if r is not None and r.value is not None else None

@@ -13,8 +13,8 @@ from app.esg import models as M
 from app.esg.calc import run_calculation
 from app.esg.tenancy import CrossTenantWrite, bind_tenant
 
-LEAD = "sustainability.lead@kaveri.demo"
-ADMIN = "esg.admin@kaveri.demo"
+LEAD = "sustainability.lead@ktw.demo"
+ADMIN = "esg.admin@ktw.demo"
 
 
 async def test_every_issued_run_is_reproducible(api):

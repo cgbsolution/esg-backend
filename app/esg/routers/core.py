@@ -17,6 +17,7 @@ from app.models.user import User
 
 from .. import models as M
 from ..access import EsgCtx, assert_period_open, audit, client_ip, fy_of, get_period, need_site, require_esg
+from ..ai.client import AiError, drafting
 from ..ai_provider import get_provider
 from ..calc import FSet, diff_totals, run_calculation
 from ..calc_manifest import replay
@@ -24,6 +25,7 @@ from ..catalog import METRIC_BY_CODE, METRICS, RESULTS
 from ..common import (latest_run, metric_meta, month_label, parse_month, read_bytes, rec_out, result_label,
                       site_map, store_bytes, user_names)
 from ..dq import RULES, run_dq
+from ..formatting import display_rules
 from ..frameworks import seed_catalogue
 from ..restate import carry_out
 from ..tenancy import tenant_user_ids
@@ -45,39 +47,26 @@ def _shift(d: date, k: int) -> date:
 # ── context ─────────────────────────────────────────────────────────────────
 @router.get("/me")
 async def me(ctx: EsgCtx = Depends(require_esg(None)), db: AsyncSession = Depends(get_db)):
-    sites = await site_map(db, ctx.partition)
+    sites, s = await site_map(db, ctx.partition), ctx.setting
+    periods = (await db.execute(select(M.EsgReportingPeriod).where(M.EsgReportingPeriod.partition == ctx.partition)
+                                .order_by(M.EsgReportingPeriod.periodMonth))).scalars().all()
+    # The month being worked on: the oldest one not locked yet.
+    # The working month is the first open month after the last closed one; a
+    # month reopened for a restatement further back does not move it.
+    last_closed = max((i for i, p in enumerate(periods) if p.status in (M.PERIOD_LOCKED, M.PERIOD_RESTATED)), default=-1)
+    current = next((p for p in periods[last_closed + 1:] if p.status in (M.PERIOD_OPEN, M.PERIOD_IN_REVIEW)),
+                   periods[-1] if periods else None)
     return {
-        "partition": ctx.partition, "companyName": ctx.setting.companyName, "cin": ctx.setting.cin,
+        "companyName": s.companyName, "shortName": s.shortName or s.companyName, "logoUrl": s.logoUrl, "cin": s.cin,
+        "fyStartMonth": s.fyStartMonth, "display": display_rules(s.displayJson), "flags": ctx.flags,
+        "periods": [{"month": p.periodMonth.isoformat(), "fy": p.fy, "status": p.status} for p in periods],
+        "currentMonth": current.periodMonth.isoformat() if current else None, "currentFy": current.fy if current else None,
         "user": {"id": ctx.user.id, "name": ctx.user.name, "email": ctx.user.email, "role": ctx.user.role, "plantId": ctx.user.plantId},
         "permissions": sorted(ctx.perms), "allSites": ctx.all_sites,
         "sites": [s for pid, s in sites.items() if ctx.can_see_site(pid)],
         "aiEnabled": ctx.setting.aiEnabled, "aiProvider": ctx.setting.aiProvider, "defaultLocale": ctx.setting.defaultLocale,
         "isAssessor": ctx.perms == {"ESG.ASSURE"},
     }
-
-
-class SettingsIn(BaseModel):
-    aiEnabled: bool | None = None
-    aiProvider: str | None = Field(None, pattern="^(mock|anthropic|azure_openai)$")
-    defaultLocale: str | None = Field(None, pattern="^(en|hi|kn)$")
-
-
-@router.get("/settings")
-async def get_settings(ctx: EsgCtx = Depends(require_esg("ESG.READ"))):
-    s = ctx.setting
-    return {"companyName": s.companyName, "cin": s.cin, "aiEnabled": s.aiEnabled, "aiProvider": s.aiProvider,
-            "defaultLocale": s.defaultLocale, "xbrlTaxonomyVersion": s.xbrlTaxonomyVersion}
-
-
-@router.patch("/settings")
-async def patch_settings(body: SettingsIn, ctx: EsgCtx = Depends(require_esg("ESG.ADMIN")), db: AsyncSession = Depends(get_db)):
-    s = await db.get(M.EsgTenantSetting, ctx.setting.id)
-    changes = body.model_dump(exclude_none=True)
-    for k, v in changes.items():
-        setattr(s, k, v)
-    await audit(db, ctx.partition, ctx.user, "SETTINGS_UPDATE", "EsgTenantSetting", s.id, changes)
-    await db.commit()
-    return {"ok": True, **changes}
 
 
 @router.get("/sites")
@@ -279,7 +268,12 @@ async def extract(task_id: str, body: ExtractIn, ctx: EsgCtx = Depends(require_e
     if e is None or e.partition != ctx.partition:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Evidence not found")
     prov = get_provider(ctx.setting.aiProvider)
-    out = prov.extract_bill(read_bytes(e.storageKey), e.originalName, e.sha256)
+    content = read_bytes(e.storageKey)
+    try:
+        out = await drafting(prov.name, "extract_bill", "1", lambda p: p.extract_bill(content, e.originalName, e.sha256),
+                             partition=ctx.partition, text=e.sha256, user_id=ctx.user.id, ref=("EsgEvidence", e.id))
+    except AiError as err:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The bill could not be read. {err} You can type the value in.") from err
     e.aiExtractionJson, e.aiAssisted = out, True
     fields = out.get("fields", {})
     suggested = None

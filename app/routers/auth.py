@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.deps import get_current_user, get_db
 from app.core.security import create_access_token, hash_password, verify_password
+from app.esg.models import EsgTenantSetting
+from app.esg.tenancy import tenant_user_ids
 from app.models.user import Role, User
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -71,24 +73,31 @@ async def me(user: User = Depends(get_current_user), db: AsyncSession = Depends(
 
 
 # One representative account per role, for the sign-in page of a local demo.
-_DEMO = (
-    ("contributor.s01@kaveri.demo", "Enters monthly readings and uploads bills"),
-    ("checker.s01@kaveri.demo", "Approves or returns what the site entered"),
-    ("sustainability.lead@kaveri.demo", "Closes periods, calculates, builds the BRSR"),
-    ("procurement.owner@kaveri.demo", "Runs supplier questionnaires and Scope 3"),
-    ("cfo@kaveri.demo", "Reads the board dashboard and benchmarks"),
-    ("assessor@northgate-assurance.demo", "Tests locked figures from outside the company"),
-    ("esg.admin@kaveri.demo", "Factor sets, AI settings, imports"),
-)
+_DEMO = {
+    "ESG_PLANT_CONTRIBUTOR": "Enters monthly readings and uploads bills",
+    "ESG_PLANT_CHECKER": "Approves or returns what the site entered",
+    "ESG_SUSTAINABILITY_LEAD": "Closes periods, calculates, builds the BRSR",
+    "ESG_PROCUREMENT_OWNER": "Runs supplier questionnaires and Scope 3",
+    "ESG_EXECUTIVE": "Reads the board paper and benchmarks",
+    "ESG_ASSESSOR": "Tests locked figures from outside the company",
+    "ESG_ADMIN": "Factor sets, AI settings, connectors",
+}
 
 
 @router.get("/demo-accounts")
 async def demo_accounts(db: AsyncSession = Depends(get_db)):
     if not get_settings().show_demo_accounts:
         return []
-    users = {u.email: u for u in (await db.execute(select(User).where(User.email.in_([e for e, _ in _DEMO])))).scalars()}
     roles = {r.code: r.name for r in (await db.execute(select(Role))).scalars()}
-    return [
-        {"email": e, "name": users[e].name, "role": roles.get(users[e].role, users[e].role), "does": does}
-        for e, does in _DEMO if e in users
-    ]
+    out = []
+    for s in (await db.execute(select(EsgTenantSetting).order_by(EsgTenantSetting.createdAt))).scalars():
+        if not (s.settingsJson or {}).get("demo"):
+            continue
+        ids = await tenant_user_ids(db, s.partition)
+        users = (await db.execute(select(User).where(User.id.in_(ids), User.isActive).order_by(User.email))).scalars().all()
+        for role, does in _DEMO.items():
+            of_role = [u for u in users if u.role == role]
+            if of_role:
+                u = next((u for u in of_role if ".s01@" in u.email and role != "ESG_EXECUTIVE"), of_role[0])
+                out.append({"email": u.email, "name": u.name, "role": roles.get(role, role), "does": does, "company": s.shortName or s.companyName})
+    return out
