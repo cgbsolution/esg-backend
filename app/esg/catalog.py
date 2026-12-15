@@ -289,3 +289,14 @@ CORE_ATTRIBUTES = {
     8: ("Fairness in engaging with customers and suppliers", ["DATA_BREACHES", "DAYS_PAYABLE"]),
     9: ("Open-ness of business", ["PURCHASE_TRADING_PCT", "TRADING_HOUSES", "PURCHASE_TOP10_TRADING_PCT", "SALES_DEALERS_PCT", "DEALERS", "SALES_TOP10_DEALERS_PCT", "RPT_PURCHASES_PCT", "RPT_SALES_PCT"]),
 }
+
+
+def _scope3_codes() -> None:
+    """Results added by Scope 3 by line item (engine 2). Existing labels stay as they are."""
+    from .scope3.catalog import result_codes
+
+    for k, v in result_codes().items():
+        RESULTS.setdefault(k, v)
+
+
+_scope3_codes()

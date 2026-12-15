@@ -10,6 +10,7 @@ from .. import models_platform as P
 from .. import models_connectors as C
 from .. import models_intake as I
 from .. import models_quality as Q
+from .. import models_scope3 as S3
 from .. import models_supplier as SP
 from . import add_columns, create_tables, step
 
@@ -123,6 +124,17 @@ async def intake(conn: AsyncConnection) -> None:
 async def connectors(conn: AsyncConnection) -> None:
     """ERP, HRMS and meter connectors: mapping templates and their versions, connectors, runs and every source row."""
     await create_tables(conn, C.CONNECTOR_TABLES)
+
+
+@step("0007_scope3")
+async def scope3(conn: AsyncConnection) -> None:
+    """Factor library, Scope 3 relevance, mapping table, import batches and lines, and per-run line results.
+    The company chooses its GWP set. A factor change now waits for a restatement run; changes flagged
+    before this step were applied by the run their publication made, so they count as resolved."""
+    await create_tables(conn, S3.SCOPE3_TABLES)
+    await add_columns(conn, M.EsgTenantSetting, ["gwpSet"])
+    await add_columns(conn, M.EsgDisclosureFlag, ["resolvedAt", "resolvedRunId"])
+    await conn.execute(text('UPDATE "EsgDisclosureFlag" SET "resolvedAt" = "createdAt" WHERE "resolvedAt" IS NULL'))
 
 
 @step("0101_supplier_portal")

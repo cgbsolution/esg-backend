@@ -332,11 +332,11 @@ async def scope3(fy: str | None = None, ctx: EsgCtx = Depends(require_esg("ESG.R
     if run_id:
         res = {r.resultCode: r for r in (await db.execute(select(M.EsgCalcResult).options(*_LIGHT).where(
             M.EsgCalcResult.runId == run_id, M.EsgCalcResult.fy == fy, M.EsgCalcResult.periodMonth.is_(None), M.EsgCalcResult.plantId.is_(None),
-            M.EsgCalcResult.resultCode.like("GHG_S3_%")))).scalars()}
+            (M.EsgCalcResult.resultCode.like("GHG_S3_%")) | (M.EsgCalcResult.resultCode.like("S3_DQI_%"))))).scalars()}
         for code in ("GHG_S3_C1", "GHG_S3_C3", "GHG_S3_C4", "GHG_S3_C5", "GHG_S3_C6", "GHG_S3_C7", "GHG_S3_C9", "GHG_S3_C12"):
             r = res.get(code)
-            dq = None
-            if r and r.note and "DQ score" in r.note:
+            dq = res[f"S3_DQI_C{code.split('_C')[1]}"].value if f"S3_DQI_C{code.split('_C')[1]}" in res else None  # engine 2
+            if dq is None and r and r.note and "DQ score" in r.note:
                 try:
                     dq = float(r.note.split("DQ score ")[1].split()[0].rstrip("."))
                 except Exception:  # noqa: BLE001

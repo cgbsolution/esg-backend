@@ -34,6 +34,7 @@ from .models import (
     EsgActivityRecord,
     EsgCalcResult,
     EsgCalculationRun,
+    EsgDisclosureFlag,
     EsgSiteProfile,
     ValueChainPartner,
 )
@@ -616,29 +617,66 @@ async def site_types(db: AsyncSession, partition: str) -> dict[str, str]:
     return {p: t for p, t in rows}
 
 
-async def gather(db: AsyncSession, partition: str, fys: list[str], draft_set: FSet | None = None) -> Inputs:
-    """The inputs a run started now would use."""
+async def gather(db: AsyncSession, partition: str, fys: list[str], draft_set: FSet | None = None, s3_change: dict | None = None) -> Inputs:
+    """The inputs a run started now would use. With Scope 3 by line item switched on for the
+    company, that is engine version 2 with its extra inputs."""
     sets = await load_sets(db, partition, draft_set)
     recs = await load_records(db, partition, min(fy_bounds(f)[0] for f in fys), max(fy_bounds(f)[1] for f in fys))
     overrides: list[Override] = []
     for fy in fys:
         overrides += await load_overrides(db, partition, fy)
-    return Inputs(records=recs, sets=sets, overrides=overrides, site_types=await site_types(db, partition), fys=fys)
+    inp = Inputs(records=recs, sets=sets, overrides=overrides, site_types=await site_types(db, partition), fys=fys)
+    from .flags import load_flags
+
+    if (await load_flags(db, partition)).get("ff_scope3_v2"):
+        from .scope3.service import extras
+
+        inp.engine = 2
+        inp.extras = {"s3": await extras(db, partition, fys, overrides, s3_change)}
+    return inp
+
+
+PENDING_REASONS = ("FACTOR_CHANGE", "GWP_CHANGE", "SCOPE3_DATA")
+
+
+class RestatementRequired(Exception):
+    """A published factor, GWP or closed-year Scope 3 change waits for a restatement run; a final run would apply it silently."""
+
+    def __init__(self, fys: list[str]):
+        self.fys = fys
+        super().__init__(f"A factor or Scope 3 change for {', '.join(fys)} waits for a restatement run. "
+                         "Run a restatement, with the reason, before any other calculation.")
+
+
+async def pending_changes(db: AsyncSession, partition: str, fys: list[str] | None = None) -> list[EsgDisclosureFlag]:
+    q = select(EsgDisclosureFlag).where(EsgDisclosureFlag.partition == partition, EsgDisclosureFlag.reason.in_(PENDING_REASONS),
+                                        EsgDisclosureFlag.resolvedAt.is_(None))
+    if fys is not None:
+        q = q.where(EsgDisclosureFlag.fy.in_(fys))
+    return list((await db.execute(q.order_by(EsgDisclosureFlag.createdAt))).scalars().all())
 
 
 async def run_calculation(db: AsyncSession, partition: str, fys: list[str], user_id: str, kind: str = "FINAL",
-                          draft_set: FSet | None = None, title: str | None = None, reason: str | None = None, persist: bool = True):
+                          draft_set: FSet | None = None, title: str | None = None, reason: str | None = None, persist: bool = True,
+                          s3_change: dict | None = None):
     """Calculate ``fys``. Returns (run, results, inputs hash, outputs hash); ``run`` is None when not persisted.
 
-    A restatement has to say why it was made."""
+    A restatement has to say why it was made. While a published factor change waits for one,
+    no final run is made for the years it touches (``RestatementRequired``); the restatement
+    run resolves the wait."""
     if persist and kind == "RESTATEMENT" and not (reason or "").strip():
         raise ValueError("A restatement needs a reason.")
-    inp = await gather(db, partition, fys, draft_set)
+    pending = await pending_changes(db, partition, fys) if persist else []
+    if pending and kind == "FINAL":
+        raise RestatementRequired(sorted({f.fy for f in pending}))
+    inp = await gather(db, partition, fys, draft_set, s3_change)
     results = compute_inputs(inp)
     ih, oh = hash_inputs(inp), outputs_hash(results)
     if not persist:
         return None, results, ih, oh
     totals = {r.code: r.value for r in results if r.plant is None and r.month is None and r.fy == fys[-1]}
+    if kind == "RESTATEMENT" and title and not title.startswith("Restatement: "):
+        title = f"Restatement: {title}"
     run = EsgCalculationRun(
         partition=partition, kind=kind, fyFrom=min(fy_bounds(f)[0] for f in fys), fyTo=max(fy_bounds(f)[1] for f in fys),
         factorSetIds=sorted(s.id for s in inp.sets), inputsHash=ih, outputsHash=oh, recordCount=len(inp.records), resultCount=len(results),
@@ -658,6 +696,14 @@ async def run_calculation(db: AsyncSession, partition: str, fys: list[str], user
                  factorIds=r.factors) for r in results]
     for i in range(0, len(rows), 2000):
         await db.execute(insert(EsgCalcResult), rows[i:i + 2000])
+    if inp.engine == 2:
+        from .scope3.service import persist_lines
+
+        await persist_lines(db, run, inp)
+    if kind == "RESTATEMENT":
+        now = datetime.now(timezone.utc)
+        for f in pending:
+            f.resolvedAt, f.resolvedRunId = now, run.id
     return run, results, ih, oh
 
 

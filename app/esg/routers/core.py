@@ -20,7 +20,7 @@ from .. import models as M
 from ..access import EsgCtx, assert_period_open, audit, client_ip, fy_bounds, fy_of, get_period, need_site, require_esg
 from ..ai.client import AiError, drafting
 from ..ai_provider import get_provider
-from ..calc import FSet, diff_totals, run_calculation
+from ..calc import FSet, RestatementRequired, diff_totals, pending_changes, run_calculation
 from ..calc_manifest import replay
 from ..catalog import METRIC_BY_CODE, METRICS, RESULTS
 from ..common import (latest_run, metric_meta, month_label, parse_month, read_bytes, rec_out, result_label,
@@ -148,7 +148,10 @@ async def lock_period(month: str, ctx: EsgCtx = Depends(require_esg("ESG.LOCK"))
         M.EsgDataTask.partition == ctx.partition, M.EsgDataTask.periodMonth == m, M.EsgDataTask.status != M.TASK_APPROVED))).scalar_one()
     if pending:
         raise HTTPException(status.HTTP_409_CONFLICT, {"message": f"{pending} data task(s) for {month_label(m)} are not approved yet."})
-    run, _res, ih, oh = await run_calculation(db, ctx.partition, await _all_fys(db, ctx.partition), ctx.user.id, title=f"{month_label(m)} lock")
+    try:
+        run, _res, ih, oh = await run_calculation(db, ctx.partition, await _all_fys(db, ctx.partition), ctx.user.id, title=f"{month_label(m)} lock")
+    except RestatementRequired as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"message": f"{e} Then lock {month_label(m)}.", "restatementRequired": True, "fys": e.fys})
     p.status, p.lockedAt, p.lockedById, p.lockRunId = M.PERIOD_LOCKED, _now(), ctx.user.id, run.id
     await audit(db, ctx.partition, ctx.user, "PERIOD_LOCK", "EsgReportingPeriod", p.id, {"month": month, "runId": run.id, "outputsHash": oh})
     await db.commit()
@@ -1038,6 +1041,8 @@ async def close_readiness(month: str | None = None, ctx: EsgCtx = Depends(requir
 class CalcIn(BaseModel):
     fys: list[str] | None = None
     title: str | None = Field(None, min_length=3, max_length=160)
+    kind: str = Field("FINAL", pattern="^(FINAL|RESTATEMENT)$")
+    reason: str | None = Field(None, max_length=1000)
 
 
 async def _all_fys(db, partition) -> list[str]:
@@ -1047,10 +1052,35 @@ async def _all_fys(db, partition) -> list[str]:
 @router.post("/calc/run")
 async def calc_run(body: CalcIn, ctx: EsgCtx = Depends(require_esg("ESG.CALC")), db: AsyncSession = Depends(get_db)):
     fys = body.fys or await _all_fys(db, ctx.partition)
-    run, results, ih, oh = await run_calculation(db, ctx.partition, fys, ctx.user.id, title=body.title)
-    await audit(db, ctx.partition, ctx.user, "CALC_RUN", "EsgCalculationRun", run.id, {"fys": fys, "outputsHash": oh})
+    reason = (body.reason or "").strip() or None
+    if body.kind == "RESTATEMENT" and (reason is None or len(reason) < 10):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Say why this restatement is made, in at least 10 characters.")
+    pending = await pending_changes(db, ctx.partition, fys)
+    try:
+        run, results, ih, oh = await run_calculation(db, ctx.partition, fys, ctx.user.id, kind=body.kind, title=body.title, reason=reason)
+    except RestatementRequired as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"message": str(e), "restatementRequired": True, "fys": e.fys})
+    detail = {"fys": fys, "outputsHash": oh, "kind": body.kind}
+    if body.kind == "RESTATEMENT":
+        detail |= {"reason": reason, "resolvedFlags": len(pending)}
+    await audit(db, ctx.partition, ctx.user, "CALC_RESTATE" if body.kind == "RESTATEMENT" else "CALC_RUN", "EsgCalculationRun", run.id, detail,
+                reason=reason)
     await db.commit()
-    return {"runId": run.id, "inputsHash": ih, "outputsHash": oh, "records": run.recordCount, "results": run.resultCount}
+    return {"runId": run.id, "kind": run.kind, "inputsHash": ih, "outputsHash": oh, "records": run.recordCount, "results": run.resultCount,
+            "resolved": len(pending) if body.kind == "RESTATEMENT" else 0}
+
+
+@router.get("/calc/pending")
+async def calc_pending(ctx: EsgCtx = Depends(require_esg("ESG.READ")), db: AsyncSession = Depends(get_db)):
+    """Published factor or GWP changes waiting for a restatement run."""
+    rows = await pending_changes(db, ctx.partition)
+    by: dict[tuple, dict] = {}
+    for f in rows:
+        g = by.setdefault((f.reason, f.refId), {"reason": f.reason, "refId": f.refId, "fys": set(), "results": 0, "since": f.createdAt})
+        g["fys"].add(f.fy)
+        g["results"] += 1
+    changes = [{**g, "fys": sorted(g["fys"]), "since": g["since"].isoformat()} for g in sorted(by.values(), key=lambda g: g["since"])]
+    return {"restatementRequired": bool(rows), "fys": sorted({f.fy for f in rows}), "results": len(rows), "changes": changes}
 
 
 def _run_out(r: M.EsgCalculationRun, names: dict) -> dict:
@@ -1131,6 +1161,9 @@ async def lineage(result_id: str, ctx: EsgCtx = Depends(require_esg(None)), db: 
             raise HTTPException(status.HTTP_403_FORBIDDEN, "This figure includes unlocked periods and is not available to assessors")
     facs = (await db.execute(select(M.EmissionFactor, M.EmissionFactorSet).join(M.EmissionFactorSet, M.EmissionFactorSet.id == M.EmissionFactor.setId)
                              .where(M.EmissionFactor.id.in_(x.factorIds or ["-"])))).all()
+    from ..scope3.service import lineage_extra
+
+    extra = await lineage_extra(db, run, x)
     sites = await site_map(db, ctx.partition)
     names = await user_names(db, {r.makerId for r in recs} | {r.checkerId for r in recs})
     by_src: dict[str, int] = {}
@@ -1147,7 +1180,8 @@ async def lineage(result_id: str, ctx: EsgCtx = Depends(require_esg(None)), db: 
             "recordCount": len(recs),
             "factors": [{"id": f.id, "factorCode": f.factorCode, "value": f.value, "unit": f.unit, "scope": f.scope, "citation": f.citation,
                          "set": {"id": s.id, "code": s.code, "version": s.version, "name": s.name, "effectiveFrom": s.effectiveFrom.isoformat(),
-                                 "effectiveTo": s.effectiveTo.isoformat() if s.effectiveTo else None}} for f, s in facs]}
+                                 "effectiveTo": s.effectiveTo.isoformat() if s.effectiveTo else None}} for f, s in facs],
+            **extra}
 
 
 # ── F5: restatement ─────────────────────────────────────────────────────────
@@ -1403,17 +1437,19 @@ async def approve_set(set_id: str, ctx: EsgCtx = Depends(require_esg("ESG.FACTOR
             p.effectiveTo = s.effectiveFrom
     s.status, s.publishedAt, s.publishedById = M.FACTOR_PUBLISHED, _now(), ctx.user.id
     await db.flush()
-    run, after, _, oh = await run_calculation(db, ctx.partition, await _all_fys(db, ctx.partition), ctx.user.id,
-                                              title=f"Factor set {s.code} v{s.version} published")
+    # No run here: a published factor never changes a final run silently. The figures it moves
+    # are flagged and wait for a restatement run, which the calculations page asks for.
+    _, after, _, _ = await run_calculation(db, ctx.partition, fys, ctx.user.id, persist=False)
     diff = diff_totals(before, [a for a in after if a.fy in fys])
     for d in diff:
         db.add(M.EsgDisclosureFlag(partition=ctx.partition, fy=d["fy"], resultCode=d["resultCode"], reason="FACTOR_CHANGE", refId=s.id,
                                    beforeValue=d["before"], afterValue=d["after"]))
-    await audit(db, ctx.partition, ctx.user, "FACTOR_SET_PUBLISH", "EmissionFactorSet", s.id, {"runId": run.id, "changed": len(diff)})
+    await audit(db, ctx.partition, ctx.user, "FACTOR_SET_PUBLISH", "EmissionFactorSet", s.id,
+                {"changed": len(diff), "fys": sorted({d["fy"] for d in diff}), "restatementRequired": bool(diff)})
     sm = await site_map(db, ctx.partition)
     await run_dq(db, ctx.partition, [s.effectiveFrom], {k: v["name"] for k, v in sm.items()})
     await db.commit()
-    return {"ok": True, "runId": run.id, "outputsHash": oh, "recalculated": len(diff), "diff": diff}
+    return {"ok": True, "recalculated": 0, "changed": len(diff), "restatementRequired": bool(diff), "diff": diff}
 
 
 @router.get("/flags")
@@ -1423,7 +1459,8 @@ async def disclosure_flags(fy: str | None = None, ctx: EsgCtx = Depends(require_
         q = q.where(M.EsgDisclosureFlag.fy == fy)
     rows = (await db.execute(q.order_by(M.EsgDisclosureFlag.createdAt.desc()))).scalars().all()
     return [{"id": f.id, "fy": f.fy, "resultCode": f.resultCode, "label": result_label(f.resultCode), "reason": f.reason, "refId": f.refId,
-             "before": f.beforeValue, "after": f.afterValue, "createdAt": f.createdAt.isoformat()} for f in rows]
+             "before": f.beforeValue, "after": f.afterValue, "createdAt": f.createdAt.isoformat(),
+             "resolvedAt": f.resolvedAt.isoformat() if f.resolvedAt else None, "resolvedRunId": f.resolvedRunId} for f in rows]
 
 
 @router.get("/audit")
