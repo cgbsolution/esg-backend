@@ -10,6 +10,7 @@ from .. import models_platform as P
 from .. import models_connectors as C
 from .. import models_intake as I
 from .. import models_quality as Q
+from .. import models_analytics as AN
 from .. import models_scope3 as S3
 from .. import models_supplier as SP
 from . import add_columns, create_tables, step
@@ -151,3 +152,10 @@ async def supplier_portal(conn: AsyncConnection) -> None:
     await conn.execute(text("""UPDATE "SupplierResponse" r SET "reviewStatus" = CASE q.status WHEN 'REVIEWED' THEN 'ACCEPTED' ELSE 'PENDING' END,
                                       "enteredValue" = r."numericValue", "updatedAt" = r."answeredAt"
                                FROM "SupplierQuestionnaire" q WHERE q.id = r."questionnaireId" AND r."reviewStatus" IS NULL"""))
+
+
+@step("0102_analytics")
+async def analytics(conn: AsyncConnection) -> None:
+    """Abatement projects for the cost curve, saved scenarios with their hashes, cited benchmarks,
+    and the Copilot's turns. The discount rate and carbon price already live in EsgParameter."""
+    await create_tables(conn, AN.ANALYTICS_TABLES)
