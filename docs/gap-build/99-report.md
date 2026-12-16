@@ -5,9 +5,9 @@ Nothing is pushed or deployed. The API and the web app are separate repositories
 
 | Check | Result |
 |---|---|
-| API tests (`pytest tests`, live API on a fresh copy of the seeded database) | RESULT_API |
-| Browser tests (`npx playwright test`, fresh database) | RESULT_E2E |
-| Every-route sweep and accessibility (`routes.spec.ts`, `a11y.spec.ts`) | RESULT_ROUTES |
+| API tests (`pytest tests`, live API on a fresh copy of the seeded database) | 397 tests, all pass (full run 396 of 397; the last one, a test-only file location, fixed and its file re-run: 14 of 14) |
+| Browser tests (`npx playwright test`, fresh database) | 114 tests, all pass: the 30 functional tests (one worker, 9.2 min) and the 84 route and accessibility tests (two workers, 5.4 min), each on a fresh database |
+| Every-route sweep and accessibility (`routes.spec.ts`, `a11y.spec.ts`) | 84 of 84: every route and tab for an administrator, assessor and contributor of both companies; review-queue keyboard; chip contrast |
 | Bill reading, golden set (`pnpm eval:ocr`, offline reader) | Units consumed 6/6 (100%), billing period 6/6 (100%); target 95% |
 | Web type check and production build (`tsc --noEmit`, `next build`) | Clean |
 
@@ -144,7 +144,7 @@ offline), `routers/analytics.py`, `routers/copilot_v2.py`, `models_analytics.py`
 
 ### WS9 Polish
 
-`58b2633`, and the commit that adds this report / `b3d062e`, `69231a0`. Files: `app/esg/access.py`, `xbrl.py`,
+`58b2633`, `8809e13`, `12c44aa` and the commit that finishes this report / `b3d062e`, `69231a0` and the commit with the proxy retry. Files: `app/esg/access.py`, `xbrl.py`,
 `routers/assurance.py`, `routers/reporting.py`, `models.py`, `migrations/steps.py`, `seed/gap/polish.py`,
 `tests/esg/test_ws9_polish.py`, `tests/esg/test_value_chain.py`, `tests/esg/test_supplier_portal.py`; web `assessor/`,
 `brsr/`, `review/`, `quality/`, `benchmarks/`, `climate/`, `safeops360/`, `analytics/`, `materiality/`,
@@ -166,7 +166,8 @@ offline), `routers/analytics.py`, `routers/copilot_v2.py`, `models_analytics.py`
 - `routes.spec.ts` visits every route and tab for an administrator, an assessor and a contributor of each company,
   and fails on console errors, empty tables, untranslated keys, "demo seed" text and the other company's name.
 - Fixed on the way: CAPA numbers were unique across companies, so the second company's first CAPA failed. They are now
-  unique per company (migration `0106`).
+  unique per company (migration `0106`). The web app's API proxy retries a read once when a pooled connection to the
+  API has just been closed (it showed as a rare "service cannot be reached" on a tab); writes are never retried.
 
 ## Migrations
 
@@ -214,7 +215,7 @@ in Settings; every change is audited.
 |---|---|---|---|
 | 1 | Original final run hashes unchanged; "Verify reproducibility" passes on all runs, restatements included | Met | `test_determinism.py` (snapshots frozen in `ef9fb62`), `test_foundation.py::test_every_issued_run_is_reproducible`, `::test_run_still_verifies_after_the_ledger_moves_on` |
 | 2 | 382.4 kWh and 0 h flagged as block with explanations; no approval without justification in UI or API | Met | `test_quality.py::test_seeded_cases_are_flagged_and_sorted_first`, `::test_blocked_value_needs_a_reason_to_approve`, `review.spec.ts` |
-| 3 | Bill → draft → confirm → review → approve → lineage with evidence link | Met | `test_intake.py::test_confirm_files_submitted_entries_for_the_review_queue`, `intake.spec.ts` |
+| 3 | Bill → draft → confirm → review → approve → lineage with evidence link | Met | `test_intake.py::test_confirm_files_submitted_entries_for_the_review_queue` (through approval, a calculation run, the result's lineage and the bill's download), `intake.spec.ts` |
 | 4 | `pnpm eval:ocr` ≥ 95% on units and billing period | Met (offline reader) | 100% and 100% on the golden set; the live Claude reader was not evaluated (billed) |
 | 5 | Duplicate bill blocked | Met | `test_intake.py::test_same_file_twice_is_blocked` |
 | 6 | ERP CSV run gives accepted entries and a rejected-rows file | Met | `test_connectors.py::test_erp_file_with_a_bad_unit_row`, `connectors.spec.ts` |
@@ -225,9 +226,9 @@ in Settings; every change is audited.
 | 11 | Supplier portal e2e in Kannada on a phone; reminders fire | Met | `supplier-portal.spec.ts` (phone viewport, Kannada, partial save, return, resubmit), `test_supplier_portal.py::test_reminders_fire_on_schedule` |
 | 12 | MACC and scenarios deterministic; no projects equals baseline | Met | `test_analytics_macc.py`, `test_analytics_scenario.py::test_no_projects_is_the_baseline_and_no_change_is_the_issued_year`, `::test_same_inputs_same_hashes` |
 | 13 | Copilot cites; unverifiable numbers stripped | Met | `test_copilot_v2.py::test_why_scope2_rose_cites_the_run_hash_and_its_records`, `::test_a_number_no_lookup_returned_is_taken_out` |
-| 14 | No "Kaveri", "demo seed", hash-only descriptions or duplicate FY controls; every route green, no console errors | RESULT_DOD14 | `routes.spec.ts`, `test_foundation.py::test_run_titles_read_like_sentences`, `period.spec.ts` |
-| 15 | Cross-tenant access fails closed | Met | `test_foundation.py::test_other_tenants_rows_are_invisible`, `::test_writing_another_tenants_row_is_refused`, a `nothing_crosses_companies` test per module, `test_ws9_polish.py::test_overrides_stay_inside_the_company` |
-| 16 | All AI calls logged; no secrets in logs or repo | Met | `test_platform.py::test_every_ai_call_is_logged_even_when_it_fails`, `::test_copilot_answers_are_logged`, `test_intake.py::test_inbound_secret_is_never_logged`, `test_connectors.py::test_a_failed_run_tells_the_lead_and_keeps_secrets_out`; `.env` is not tracked and the local `.runtime/jwt_secret` was removed from the index |
+| 14 | No "Kaveri", "demo seed", hash-only descriptions or duplicate FY controls; every route green, no console errors | Met | `routes.spec.ts` (84 of 84), `test_foundation.py::test_run_titles_read_like_sentences`, `period.spec.ts` |
+| 15 | Cross-tenant access fails closed | Met | `test_foundation.py::test_other_tenants_rows_are_invisible`, `::test_writing_another_tenants_row_is_refused`, a `nothing_crosses_companies` test per module, `test_ws9_polish.py::test_overrides_are_tenant_scoped_and_engagement_bound` |
+| 16 | All AI calls logged; no secrets in logs or repo | Met | `test_platform.py::test_every_ai_call_is_logged_even_when_it_fails`, `::test_copilot_answers_are_logged`, `test_intake.py::test_inbound_secret_is_never_logged`, `test_connectors.py::test_a_failed_run_tells_the_lead_and_keeps_secrets_out`; `.env` is not tracked; the local-only `.runtime/jwt_secret` is no longer tracked (`12c44aa`) but is still in earlier history |
 
 The table of AI calls is `EsgAiCall` (the brief calls it `ai_calls`).
 
@@ -255,8 +256,9 @@ The table of AI calls is `EsgAiCall` (the brief calls it `ai_calls`).
   computable" because two site-months of hours are missing in the sample.
 - Scenarios are company-wide. SMS codes are held in an outbox (no SMS provider). Behind a proxy, the API must be
   told which proxies to trust (`ESG_TRUSTED_PROXIES`).
-- A connector file upload holds the API process for tens of seconds; `connectors.spec.ts` can flake when run in
-  parallel with other specs.
+- A connector file upload, a calculation run or a restatement holds the single local API process for tens of seconds.
+  Run the functional specs and the route sweep as two runs: together with three workers on one machine they time
+  each other out (pages left loading, not wrong content).
 
 ## Factors marked `needs_source_check`
 
@@ -279,7 +281,7 @@ approved by a second person and restated (details and where to look: `factor-gap
 | PPP conversion factor source (for intensity per revenue in PPP terms) | Parameters, with its citation |
 | A real Higg FEM/FDM export from Page | to confirm column names (`app/esg/apparel/higg.py`) |
 | ERP system, export format and delivery (file drop, SFTP or API) | a connector template |
-| SafeOps360 API base URL and credentials | server secret store (`SAFEOPS360_*`); never in the repository |
+| SafeOps360 API base URL and credentials | server secret store, read by `app/esg/safeops360/client.py`; never in the repository |
 | BRSR taxonomy entry point and element map | Settings (entry point) and `ESG_BRSR_TAXONOMY_ELEMENT_MAP` |
 | Downstream customers and concentration | Value chain › Disclosures |
 | Native-speaker review of Hindi, Kannada and Tamil | `web/src/components/esg/*` message files |
