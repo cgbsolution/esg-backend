@@ -391,6 +391,56 @@ async def assessor_evidence(engagementId: str, resultId: str, ctx: EsgCtx = Depe
             "recordCount": len(ids), "evidence": out, "overrides": overrides}
 
 
+@router.get("/assessor/overrides")
+async def assessor_overrides(engagementId: str, ctx: EsgCtx = Depends(ASSURE), db: AsyncSession = Depends(get_db)):
+    """What an assessor samples first, for the engagement's (locked) year: every value approved over an
+    anomaly flag, with the reviewer's reason and justification, and every restatement with its reason."""
+    from ..models_quality import AN_OVERRIDDEN, REASON_CODES, EsgEntryAnomaly
+    e = await _my_engagement(db, ctx, engagementId)
+    a, b = fy_bounds(e.fy)
+    sites = await site_map(db, ctx.partition)
+    flags = (await db.execute(select(EsgEntryAnomaly).where(
+        EsgEntryAnomaly.partition == ctx.partition, EsgEntryAnomaly.status == AN_OVERRIDDEN,
+        EsgEntryAnomaly.periodMonth >= a, EsgEntryAnomaly.periodMonth <= b)
+        .order_by(EsgEntryAnomaly.periodMonth, EsgEntryAnomaly.plantId))).scalars().all()
+    by_rec: dict[str, list] = defaultdict(list)
+    for f in flags:
+        by_rec[f.recordId].append(f)
+    recs = {r.id: r for r in (await db.execute(select(M.EsgActivityRecord).where(
+        M.EsgActivityRecord.partition == ctx.partition, M.EsgActivityRecord.id.in_(list(by_rec) or ["-"])))).scalars()}
+    rsts = (await db.execute(select(M.EsgRestatement).where(
+        M.EsgRestatement.partition == ctx.partition, M.EsgRestatement.periodMonth >= a, M.EsgRestatement.periodMonth <= b,
+        M.EsgRestatement.status.in_(["APPROVED", "REJECTED"])).order_by(M.EsgRestatement.decidedAt))).scalars().all()
+    names = await user_names(db, {x for f in flags for x in (f.resolvedById,) if x}
+                             | {x for r in rsts for x in (r.requestedById, r.approverId) if x})
+    overrides = []
+    for rid, fs in by_rec.items():
+        r = recs.get(rid)
+        if r is None:
+            continue
+        blocking = [f for f in fs if f.severity == "BLOCK"]
+        code = r.approvalReasonCode or next((f.reasonCode for f in fs if f.reasonCode), None)
+        overrides.append({
+            "recordId": rid, "current": r.isCurrent, "periodMonth": _iso(r.periodMonth), "siteName": sites.get(r.plantId, {}).get("name"),
+            "metricName": METRIC_BY_CODE.get(r.metricCode, {}).get("name") or r.metricCode, "value": r.value, "unit": r.unit,
+            "severity": "BLOCK" if blocking else "WARN", "reviewer": names.get(fs[0].resolvedById or ""), "reviewedAt": _iso(fs[0].resolvedAt),
+            "reasonCode": code, "reason": APPROVAL_REASONS.get(code or "") or REASON_CODES.get(code or ""),
+            "justification": r.approvalJustification or next((f.justification for f in fs if f.justification), None),
+            "flags": [{"ruleCode": f.ruleCode, "severity": f.severity, "explanation": f.explanation} for f in fs],
+        })
+    overrides.sort(key=lambda o: (o["severity"] != "BLOCK", o["periodMonth"] or "", o["siteName"] or ""))
+    restatements = [{
+        "id": r.id, "periodMonth": _iso(r.periodMonth), "siteName": sites.get(r.plantId, {}).get("name"),
+        "metricName": METRIC_BY_CODE.get(r.metricCode, {}).get("name") or r.metricCode, "newValue": r.newValue, "newUnit": r.newUnit,
+        "reason": r.reason, "status": r.status, "decisionNote": r.decisionNote, "decidedAt": _iso(r.decidedAt),
+        "requestedBy": names.get(r.requestedById), "approvedBy": names.get(r.approverId or ""), "origin": r.origin,
+    } for r in rsts]
+    await audit(db, ctx.partition, ctx.user, "ASSESSOR_VIEW_OVERRIDES", "AssessorEngagement", e.id,
+                {"fy": e.fy, "overrides": len(overrides), "restatements": len(restatements)})
+    await db.commit()
+    return {"fy": e.fy, "overrides": overrides[:500], "restatements": restatements[:500]}
+
+
 class AssessorQueryIn(BaseModel):
     engagementId: str
     resultCode: str

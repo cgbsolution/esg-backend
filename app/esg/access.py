@@ -7,12 +7,15 @@ Gating, in order:
    ``app.services.modules``.
 3. Row-level site scope — ``EsgUserSite`` rows. Users holding ESG.SCOPE_ALL see
    every site of their partition.
+4. Assessors read only — an account whose only ESG permission is ESG.ASSURE may
+   change nothing but its own queries (and ask the read-only data chat).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
@@ -117,10 +120,25 @@ async def resolve_partition(db: AsyncSession, user: User) -> str | None:
     return None
 
 
+# The only writes open to an external assessor: raising and replying to its queries, and asking
+# the data chat (which reads). Everything else answers 403, whatever the route itself checks.
+ASSESSOR_WRITES = (
+    re.compile(r"^/api/esg/assessor/queries$"),
+    re.compile(r"^/api/esg/assessor/queries/[^/]+/reply$"),
+    re.compile(r"^/api/esg/copilot/v2/ask$"),
+)
+READ_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def assessor_only(perms: set[str]) -> bool:
+    return "ESG.ASSURE" in perms and not (perms & set(INTERNAL))
+
+
 def require_esg(permission: str | None = "ESG.READ", module: str = "ESG_CORE"):
     """Dependency: resolve the ESG context and enforce one permission + module."""
 
     async def _dep(
+        request: Request,
         user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
     ) -> EsgCtx:
@@ -132,6 +150,9 @@ def require_esg(permission: str | None = "ESG.READ", module: str = "ESG_CORE"):
         if not is_enabled_for_plant(module, user.plantId) or not is_enabled_for_plant("ESG_CORE", user.plantId):
             raise HTTPException(status.HTTP_403_FORBIDDEN, f"The {module} module is disabled for your site.")
         perms = await _perm_set(db, user.id)
+        if (request.method not in READ_METHODS and assessor_only(perms)
+                and not any(p.match(request.url.path) for p in ASSESSOR_WRITES)):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Assessors have read-only access.")
         if permission and permission not in perms:
             raise HTTPException(status.HTTP_403_FORBIDDEN, f"Missing permission '{permission}'")
         all_sites = "ESG.SCOPE_ALL" in perms

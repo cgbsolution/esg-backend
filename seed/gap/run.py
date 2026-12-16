@@ -16,9 +16,9 @@ from app.esg.models import EsgTenantSetting
 from app.esg.tenancy import tenant
 from seed import tenants
 
-from . import analytics, anomalies, apparel, brand, connectors, intake, scope3, social, suppliers
+from . import analytics, anomalies, apparel, brand, connectors, intake, polish, scope3, social, suppliers
 
-STEPS = [brand, anomalies, intake, connectors, scope3, suppliers, apparel, social, analytics]
+STEPS = [brand, anomalies, intake, connectors, scope3, suppliers, apparel, social, analytics, polish]
 
 
 def _name(step) -> str:

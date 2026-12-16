@@ -194,3 +194,19 @@ async def apparel(conn: AsyncConnection) -> None:
     await add_columns(conn, M.ValueChainPartner, AP.PARTNER_COLUMNS)
     await conn.execute(text('''UPDATE "ValueChainPartner" SET "scope3Source" = 'supplier_portal'
                                WHERE "scope3EmissionsTco2e" IS NOT NULL AND "scope3Source" IS NULL'''))
+
+
+@step("0105_xbrl_label")
+async def xbrl_label(conn: AsyncConnection) -> None:
+    """The taxonomy label stored on the last XBRL export no longer says "demo"."""
+    from ..xbrl import DEMO_TAXONOMY_VERSION, LEGACY_TAXONOMY_VERSION
+    await conn.execute(text('UPDATE "EsgTenantSetting" SET "xbrlTaxonomyVersion" = :new WHERE "xbrlTaxonomyVersion" = :old'),
+                       {"new": DEMO_TAXONOMY_VERSION, "old": LEGACY_TAXONOMY_VERSION})
+
+
+@step("0106_capa_ref_per_company")
+async def capa_ref_per_company(conn: AsyncConnection) -> None:
+    """CAPA numbers are per company (ESG-CAPA-0001 in each); they were unique across companies, so a
+    second company's first chemistry screening failed."""
+    await conn.execute(text('ALTER TABLE "EsgIssueCapa" DROP CONSTRAINT IF EXISTS "EsgIssueCapa_refNo_key"'))
+    await conn.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS "uq_EsgIssueCapa_partition_refNo" ON "EsgIssueCapa" (partition, "refNo")'))

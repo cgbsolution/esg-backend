@@ -682,8 +682,10 @@ class EsgIssueCapa(TenantScoped, Base, IdMixin, TimestampMixin):
     into the platform CAPA register's numbering."""
 
     __tablename__ = "EsgIssueCapa"
+    # Each company numbers its own CAPAs from ESG-CAPA-0001, so the number is unique per company.
+    __table_args__ = (UniqueConstraint("partition", "refNo", name="uq_EsgIssueCapa_partition_refNo"),)
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
-    refNo: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    refNo: Mapped[str] = mapped_column(String, nullable=False)
     sourceKind: Mapped[str] = mapped_column(String, nullable=False)  # CHEMISTRY|SUPPLIER|DQ
     sourceId: Mapped[str] = mapped_column(String, nullable=False)
     plantId: Mapped[str | None] = mapped_column(String)

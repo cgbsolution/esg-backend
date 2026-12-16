@@ -26,7 +26,7 @@ from ..frameworks import FRAMEWORK_LABELS, NARRATIVE_SLOTS, framework_view, runs
 from ..units import fmt_inr
 from ..social import catalog as SC
 from ..social.policies import policy_matrix
-from ..xbrl import build_instance
+from ..xbrl import build_instance, readiness
 
 # result rows without the large lineage arrays
 _LIGHT = (defer(M.EsgCalcResult.inputRecordIds), defer(M.EsgCalcResult.factorIds))
@@ -351,8 +351,18 @@ async def _xbrl(db, ctx, fy):
                     continue
                 seen.add(k)
                 facts.append({"resultCode": f["resultCode"], "fy": y, "value": c["value"], "unit": c["unit"]})
-    xml, xsd, version = build_instance(cin=ctx.setting.cin or "UNKNOWN", company=ctx.setting.companyName, fys=data["fys"], facts=facts)
+    xml, xsd, version = build_instance(cin=ctx.setting.cin or "UNKNOWN", company=ctx.setting.companyName, fys=data["fys"], facts=facts,
+                                       entry_setting=ctx.setting.xbrlEntryPoint)
     return data, xml, xsd, version
+
+
+@router.get("/brsr/filing-readiness")
+async def filing_readiness(fy: str | None = None, ctx: EsgCtx = Depends(require_esg("ESG.ADMIN")), db: AsyncSession = Depends(get_db)):
+    """For admins: whether the next XBRL export can be filed as it stands, and what is missing."""
+    data = await brsr(fy=fy, ctx=ctx, db=db)
+    codes = {f["resultCode"] for r in data["rows"] for f in r["figures"] if f["kind"] == "METRIC" and any(c is not None for c in f["byFy"].values())}
+    return {"fy": data["fys"][-1], "lastVersion": ctx.setting.xbrlTaxonomyVersion,
+            **readiness(setting=ctx.setting.xbrlEntryPoint, cin=ctx.setting.cin, fy_locked=bool(data.get("fyLocked")), result_codes=codes)}
 
 
 @router.get("/brsr/export.xbrl")
