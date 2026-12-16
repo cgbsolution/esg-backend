@@ -150,7 +150,16 @@ class Row:
 
     @property
     def payload_hash(self) -> str:
-        return hashlib.sha256(json.dumps(self.raw, sort_keys=True, default=str, separators=(",", ":")).encode()).hexdigest()
+        """The row's content, so the same figures hash the same from a CSV (text) and an XLSX (numbers)."""
+        return hashlib.sha256(json.dumps({k: _canon(v) for k, v in self.raw.items()}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _canon(v) -> str:
+    try:
+        n = _number(v)
+    except ValueError:
+        return str(v).strip()
+    return "" if n is None else f"{n:.12g}"
 
 
 def _number(v) -> float | None:
@@ -473,6 +482,7 @@ async def map_facility(db: AsyncSession, ctx: EsgCtx, higg_id: str, partner_code
         a.status = H_SUBMITTED
         a.checksJson = [c.as_dict() for c in checks(a, await _previous(db, a), await share_for(db, a, f))]
         touched.add((code, a.fy))
+    await db.flush()  # the prefill reads the assessments back
     for c, y in sorted(touched):
         await refresh_prefill(db, ctx.partition, c, y, now)
     await audit(db, ctx.partition, ctx.user, "HIGG_FACILITY_MAP", "EsgHiggFacility", f.id, {"higgId": higg_id, "filed": filed, "was": old_code},

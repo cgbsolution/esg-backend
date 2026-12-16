@@ -73,7 +73,7 @@ async def _file(file: UploadFile, kinds: tuple[str, ...]) -> bytes:
     if not content:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The file is empty.")
     if len(content) > MAX_FILE:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "The file is larger than 15 MB.")
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "The file is larger than 15 MB.")
     return content
 
 
@@ -219,6 +219,23 @@ STATES = {"WAITING": [H_SUBMITTED], "UNMAPPED": [H_UNMAPPED], "ACCEPTED": [H_ACC
           "ALL": [H_SUBMITTED, H_UNMAPPED, H_ACCEPTED, H_RETURNED, H_SUPERSEDED]}
 
 
+async def _out(db: AsyncSession, rows: list[EsgHiggAssessment], partition: str) -> list[dict]:
+    """Assessments for the screen. One still waiting shows the share of output and the tCO2e that
+    accepting it would use now (an accepted one keeps what was used)."""
+    names = await user_names(db, {r.reviewedById for r in rows})
+    parts = {c: p.name for c, p in (await _partners(db, partition)).items()}
+    fmap = await H.facility_map(db, partition)
+    out = []
+    for a in rows:
+        d = H.assessment_out(a, names, parts)
+        if a.status in (H_SUBMITTED, H_UNMAPPED):
+            share = await H.share_for(db, a, fmap.get(a.higgId))
+            s12 = None if a.s1Tco2e is None or a.s2Tco2e is None else a.s1Tco2e + a.s2Tco2e
+            d["sharePct"], d["allocatedTco2e"] = share, (round(s12 * share / 100, 3) if s12 is not None and share is not None else None)
+        out.append(d)
+    return out
+
+
 @router.get("/apparel/higg/assessments")
 async def higg_assessments(state: str = Query("WAITING", pattern="^(WAITING|UNMAPPED|ACCEPTED|RETURNED|ALL)$"), fy: str | None = None,
                            ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
@@ -228,9 +245,7 @@ async def higg_assessments(state: str = Query("WAITING", pattern="^(WAITING|UNMA
         q = q.where(A.fy == fy)
     rows = (await db.execute(q.order_by(A.fy.desc(), A.higgId, A.assessmentYear.desc()))).scalars().all()
     counts = {st: n for st, n in (await db.execute(select(A.status, func.count()).where(A.partition == ctx.partition).group_by(A.status))).all()}
-    names = await user_names(db, {r.reviewedById for r in rows})
-    parts = {c: p.name for c, p in (await _partners(db, ctx.partition)).items()}
-    return {"items": [H.assessment_out(a, names, parts) for a in rows],
+    return {"items": await _out(db, rows, ctx.partition),
             "counts": {"WAITING": counts.get(H_SUBMITTED, 0), "UNMAPPED": counts.get(H_UNMAPPED, 0), "ACCEPTED": counts.get(H_ACCEPTED, 0),
                        "RETURNED": counts.get(H_RETURNED, 0)},
             "reasonCodes": [{"code": k, "label": v} for k, v in REASON_CODES.items()]}
@@ -241,9 +256,7 @@ async def higg_assessment(aid: str, ctx: EsgCtx = Depends(vc()), db: AsyncSessio
     a = await db.get(EsgHiggAssessment, aid)
     if a is None or a.partition != ctx.partition:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such Higg assessment")
-    names = await user_names(db, {a.reviewedById})
-    parts = {c: p.name for c, p in (await _partners(db, ctx.partition)).items()}
-    return H.assessment_out(a, names, parts)
+    return (await _out(db, [a], ctx.partition))[0]
 
 
 class AcceptIn(BaseModel):

@@ -1,0 +1,6 @@
+Higg Facility ID,Facility Name,Country,Module,Reporting Year,Verification Status,Electricity - Grid (kWh),Electricity - Onsite Solar (kWh),Electricity - Renewable Purchased (kWh),Diesel (GJ),Natural Gas (GJ),LPG (GJ),Coal (GJ),Biomass (GJ),Purchased Steam (GJ),Water - Municipal (m3),Water - Groundwater (m3),Water - Surface (m3),Water - Rainwater (m3),Water - Third Party (m3),Wastewater Discharged (m3),Wastewater Treatment,Hazardous Waste (t),Non-Hazardous Waste (t),Chemicals Management Level,Scope 1 GHG (tCO2e),Scope 2 GHG (tCO2e)
+HG-DEMO-10001,Demo Knit Fabrics Unit 1,India,FEM,2025,vFEM Verified,2850000,420000,0,9800,0,1150,0,14200,0,61000,18500,0,4200,0,52400,Onsite ETP,38.5,412.0,Level 2,825.8,2040.6
+HG-DEMO-10002,Demo Yarn Spinners,India,FEM,2025,Self-Assessed,4120000,0,610000,2400,0,380,0,0,0,22000,9400,0,1100,0,4100,CETP,6.2,188.0,Level 1,201.8,3386.7
+HG-DEMO-10003,Demo Elastic Tapes,India,FEM,2025,vFEM,1480000,260000,0,1900,0,640,0,0,0,8600,3100,0,900,0,9800,Onsite ETP,4.1,96.5,Level 2,181.2,1059.7
+HG-DEMO-10004,Demo Dye House,India,FEM,2025,Self-Assessed,3640000,0,0,6200,0,2050,21500,31000,0,74000,41000,0,6300,2400,98700,Onsite ETP with ZLD,92.0,640.0,Level 1,2681.6,2606.2
+HG-DEMO-10005,Demo Packaging Works,India,FEM,2025,Verified,980000,120000,0,1100,0,410,0,0,0,5200,0,0,600,1900,2300,Municipal sewer,2.6,214.0,Level 1,107.4,701.7

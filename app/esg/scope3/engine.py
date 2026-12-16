@@ -397,6 +397,13 @@ def category_results(fy: str, outs: list[LineOut], relevance: dict) -> list:
     return res
 
 
+def _reported_label(o) -> str:
+    """What a supplier's own figure is, for the line it prices (unchanged for survey figures as before WS4)."""
+    src, verified = getattr(o, "source", "supplier_portal"), getattr(o, "verified", False)
+    base = "Supplier's Higg FEM, accepted in review" if src == "higg_import" else "Reported by the supplier in the value-chain survey"
+    return base + (" (verified)" if verified else "")
+
+
 def compute(fys: list[str], records, sets, overrides, s3: dict) -> tuple[list, list[LineOut]]:
     """All Scope 3 results for ``fys`` and the line-level breakdown behind them."""
     gwp_set = s3.get("gwp") or "AR5"
@@ -405,7 +412,7 @@ def compute(fys: list[str], records, sets, overrides, s3: dict) -> tuple[list, l
 
     def reported(fy: str) -> list[Factor]:
         # A supplier's survey total, as kg CO2e per rupee of its spend, for lines that name that supplier.
-        return [Factor(id=f"partner:{o.partner_id}", label="Reported by the supplier in the value-chain survey", level="SUPPLIER", at="*",
+        return [Factor(id=f"partner:{o.partner_id}", label=_reported_label(o), level="SUPPLIER", at="*",
                        au="INR", cat=1, region="IN", valid_from=fy_bounds(fy)[0], valid_to=None, source="SUPPLIER", pid=o.partner_id,
                        co2e=o.tco2e * 1000 / o.spend_inr, year=fy_bounds(fy)[1].year, verified=getattr(o, "verified", False), real=False)
                 for o in sorted(overrides, key=lambda o: o.partner_id) if o.spend_inr > 0 and partner_fy.get(o.partner_id, fy) == fy]

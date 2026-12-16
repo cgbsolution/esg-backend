@@ -228,7 +228,10 @@ async def test_campaign_to_accepted_answers(api):
     pending = (await api.get("/api/esg/calc/pending")).json()
     assert pending["restatementRequired"] and any(c["reason"] == "SCOPE3_DATA" and c["refId"] == qid for c in pending["changes"])
     log = (await db.execute(select(EsgAuditLog).where(EsgAuditLog.entityId == p["id"], EsgAuditLog.action == "SUPPLIER_SCOPE3_SET"))).scalar_one()
-    assert log.beforeJson == {"scope3EmissionsTco2e": None} and log.afterJson == {"scope3EmissionsTco2e": pytest.approx(493.8)}
+    # WS4: the change also records where the figure came from and whether it was verified
+    assert log.beforeJson == {"scope3EmissionsTco2e": None, "scope3Source": None, "scope3Verified": False, "scope3SourceRef": None}
+    assert log.afterJson == {"scope3EmissionsTco2e": pytest.approx(493.8), "scope3Source": "supplier_portal", "scope3Verified": False,
+                             "scope3SourceRef": f"questionnaire:{qid}"}
     me = await api.get("/api/esg/portal/sp/me", headers={H: (await sign_in(api, await new_link(api, email)))["session"]})
     assert me.json()["requests"][0]["state"] == "ACCEPTED"
 
