@@ -10,6 +10,7 @@ from .. import models_platform as P
 from .. import models_connectors as C
 from .. import models_intake as I
 from .. import models_quality as Q
+from .. import models_analytics as AN
 from .. import models_scope3 as S3
 from .. import models_social as SO
 from .. import models_supplier as SP
@@ -164,3 +165,10 @@ async def social(conn: AsyncConnection) -> None:
     await add_columns(conn, M.EsgRestatement, SO.RESTATEMENT_COLUMNS)
     await conn.execute(text('ALTER TABLE "EsgRestatement" ALTER COLUMN "approverId" DROP NOT NULL'))
     await conn.execute(text('CREATE INDEX IF NOT EXISTS "ix_EsgRestatement_groupKey" ON "EsgRestatement" ("groupKey")'))
+
+
+@step("0102_analytics")
+async def analytics(conn: AsyncConnection) -> None:
+    """Abatement projects for the cost curve, saved scenarios with their hashes, cited benchmarks,
+    and the Copilot's turns. The discount rate and carbon price already live in EsgParameter."""
+    await create_tables(conn, AN.ANALYTICS_TABLES)

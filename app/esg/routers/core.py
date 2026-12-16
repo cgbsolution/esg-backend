@@ -71,7 +71,17 @@ async def me(ctx: EsgCtx = Depends(require_esg(None)), db: AsyncSession = Depend
         "sites": [s for pid, s in sites.items() if ctx.can_see_site(pid)],
         "aiEnabled": ctx.setting.aiEnabled, "aiProvider": ctx.setting.aiProvider, "defaultLocale": ctx.setting.defaultLocale,
         "isAssessor": ctx.perms == {"ESG.ASSURE"},
+        "hiddenPages": await _hidden_pages(db, ctx),
     }
+
+
+async def _hidden_pages(db: AsyncSession, ctx: EsgCtx) -> list[str]:
+    """Pages whose data is not there yet. With the analytics flag on, peer benchmarks show cited figures only,
+    so the page stays hidden until the first cited benchmark is added."""
+    from .analytics import cited_count
+    if ctx.flags.get("ff_analytics") and not await cited_count(db, ctx.partition):
+        return ["/benchmarks"]
+    return []
 
 
 @router.get("/sites")
