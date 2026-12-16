@@ -119,8 +119,10 @@ async def test_confirm_files_submitted_entries_for_the_review_queue(api):
     assert lin.status_code == 200, lin.text
     row = next(x for x in lin.json()["records"] if x["id"] == rec.id)
     assert row["origin"] == "ocr" and row["status"] == "APPROVED" and set(row["evidenceIds"]) == set(rec.evidenceIds)
-    got = await api.get(f"/api/esg/evidence/{row['evidenceIds'][0]}/download")
-    assert got.status_code == 200 and got.content[:4] == b"%PDF"
+    # the bill uploaded here (the other one is the seeded April-May bill, kept outside this test's folder)
+    assert d["evidenceId"] in row["evidenceIds"]
+    got = await api.get(f"/api/esg/evidence/{d['evidenceId']}/download")
+    assert got.status_code == 200 and got.content == bill("bescom-ht-2026-05.pdf")
 
 
 async def test_june_is_partial_until_ticked(api):

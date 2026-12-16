@@ -30,3 +30,7 @@ clients/*.lic
 /release/
 /clients/
 /deploy/client-tenant/clients/
+
+# Local-only token signing secret, written on first start when ESG_JWT_SECRET is not set.
+# Production refuses to start without ESG_JWT_SECRET; this file must never be shared.
+/.runtime/jwt_secret
