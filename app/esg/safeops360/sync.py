@@ -306,7 +306,7 @@ async def _file(db: AsyncSession, partition: str, link: EsgSafeOpsLink, s: EsgSa
                 if rec is not None and _same(rec.normalisedValue, v):
                     if (rec.status == M.REC_SUBMITTED and rec.makerId == MAKER and approved_same and link.autoApprove
                             and t is not None and t.currentRecordId == rec.id):
-                        filed.append((rec, t, True, o))
+                        filed.append((rec, t, True, {**o, "waiting": True}))  # already in review: approve it now if it is clean
                     else:
                         out.append({**o, "outcome": "unchanged"})
                     continue
@@ -353,10 +353,14 @@ async def _file(db: AsyncSession, partition: str, link: EsgSafeOpsLink, s: EsgSa
         if (await load_flags(db, partition)).get("ff_anomaly") else {}
     for rec, t, rule_ok, o in filed:
         flags = found.get(rec.id, [])
+        waiting = o.pop("waiting", False)
         if rule_ok and not flags:
             await _approve_by_rule(db, partition, rec, t, now)
             out.append({**o, "outcome": "auto-approved", "recordId": rec.id,
                         "message": "Unchanged from the figure SafeOps360 approved: approved by rule."})
+        elif waiting:
+            out.append({**o, "outcome": "unchanged", "recordId": rec.id,
+                        "flags": [f.rule for f in flags], "message": "Still waits for review: flags to look at."})
         else:
             why = ("flags to look at" if flags else "not approved in SafeOps360 yet" if not (rec.sourceDetailJson or {}).get("approvedInSafeOps360")
                    else "changed since SafeOps360 approved it" if rule_ok is False and (rec.sourceDetailJson or {}).get("approvedInSafeOps360")

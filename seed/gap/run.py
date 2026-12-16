@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.db import AsyncSessionLocal, engine
+from app.esg.frameworks import seed_catalogue
 from app.esg.models import EsgTenantSetting
 from app.esg.tenancy import tenant
 from seed import tenants
@@ -25,6 +26,13 @@ def _name(step) -> str:
 
 
 async def main(slugs: list[str], only: list[str] | None = None) -> None:
+    # The disclosure catalogue is shared and holds no tenant data. A database set up before a
+    # workstream added mappings (WS6 maps BRSR social cells) keeps the old ones until it is rebuilt.
+    if not only or "catalogue" in only:
+        async with AsyncSessionLocal() as db:
+            n = await seed_catalogue(db)
+            await db.commit()
+        print(f"{'(shared)':<10} {'catalogue':<12} {n} disclosures")
     for slug in slugs:
         t = tenants.load(slug)
         async with AsyncSessionLocal() as db:
@@ -44,7 +52,7 @@ async def main(slugs: list[str], only: list[str] | None = None) -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--tenant", choices=tenants.SLUGS)
-    ap.add_argument("--only", nargs="+", choices=[_name(s) for s in STEPS], help="run these steps only (each is safe to run again)")
+    ap.add_argument("--only", nargs="+", choices=["catalogue", *(_name(s) for s in STEPS)], help="run these steps only (each is safe to run again)")
     a = ap.parse_args()
     host = urlparse(get_settings().async_database_url.replace("+asyncpg", "")).hostname
     if host not in ("127.0.0.1", "localhost", "::1") or not get_settings().is_local:
