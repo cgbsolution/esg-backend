@@ -36,8 +36,25 @@ def _walk(routes):
             yield from _walk(r.routes)
 
 
+def _staff_signed_in(route: APIRoute) -> bool:
+    """Whether the route resolves the ESG staff context (require_esg), where the read-only rule lives."""
+    def walk(dep) -> bool:
+        return any(getattr(d.call, "__qualname__", "").startswith("require_esg.") or walk(d) for d in dep.dependencies)
+    return walk(route.dependant)
+
+
+# Routes with their own sign-in: the supplier portal (a link, a supplier session or a signed opt-out link),
+# the signed bill inbox and the signed meter webhook.
+OWN_SIGN_IN = (re.compile(r"^/api/esg/portal/"), re.compile(r"^/api/esg/intake/email$"),
+               re.compile(r"^/api/esg/connectors/hooks/\{hook_id\}$"))
+
+
 def esg_write_routes() -> list[tuple[str, str]]:
-    return sorted({(m, r.path) for r in _walk(app.routes) if r.path.startswith("/api/esg/") for m in r.methods & WRITE})
+    routes = [r for r in _walk(app.routes) if r.path.startswith("/api/esg/") and r.methods & WRITE]
+    other = sorted({r.path for r in routes if not _staff_signed_in(r)})
+    # a staff route that skipped require_esg would escape the rule; only the portal and the inbox may
+    assert other and all(any(p.match(x) for p in OWN_SIGN_IN) for x in other), other
+    return sorted({(m, r.path) for r in routes if _staff_signed_in(r) for m in r.methods & WRITE})
 
 
 def concrete(path: str) -> str:
@@ -93,11 +110,11 @@ async def test_assessor_sees_overrides_with_justification_and_restatements(api):
     e = await engagement(api)
     d = await ok(await api.get("/api/esg/assessor/overrides", params={"engagementId": e["id"]}))
     assert d["fy"] == FY
-    # the seed approves the 382.4 kWh and 0 h cases over blocking flags, with a justification
-    blocks = [o for o in d["overrides"] if o["severity"] == "BLOCK"]
-    assert blocks, d["overrides"][:3]
-    assert all(o["justification"] and len(o["justification"]) >= 20 and o["reasonCode"] for o in blocks)
-    assert all(o["flags"] and o["reviewer"] for o in d["overrides"])
+    # the locked year's year-end review signed off one outlier per site, each with a reason and a justification
+    assert d["overrides"], d
+    assert all(o["justification"] and len(o["justification"]) >= 20 and o["reasonCode"] for o in d["overrides"])
+    assert all(o["flags"] and o["reviewer"] and o["reviewedAt"] for o in d["overrides"])
+    assert len({o["siteName"] for o in d["overrides"]}) == len(d["overrides"])
     assert d["restatements"] and all(r["reason"] for r in d["restatements"])
     # the count agrees with the anomaly table
     a, b = fy_bounds(FY)
@@ -136,7 +153,7 @@ async def test_filing_readiness_names_what_is_missing(api, monkeypatch, tmp_path
     entry = "https://www.example.org/taxonomy/brsr/2026/brsr-entry.xsd"
     await ok(await api.patch("/api/esg/settings", json={"xbrlEntryPoint": entry}))
     emap = tmp_path / "map.json"
-    emap.write_text('{"GHG_SCOPE1_TCO2E": "Scope1Emissions"}', encoding="utf-8")
+    emap.write_text('{"GHG_S1_TCO2E": "Scope1Emissions"}', encoding="utf-8")
     monkeypatch.setenv("ESG_BRSR_TAXONOMY_ELEMENT_MAP", str(emap))
     d = await ok(await api.get("/api/esg/brsr/filing-readiness", params={"fy": FY}))
     checks = {c["key"]: c for c in d["checks"]}

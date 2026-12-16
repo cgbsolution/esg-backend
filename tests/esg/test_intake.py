@@ -106,6 +106,21 @@ async def test_confirm_files_submitted_entries_for_the_review_queue(api):
     docs = {x["id"]: x for x in det["documents"]}
     assert d["id"] in docs and docs[d["id"]]["pages"][0]["width"] > 0
     assert any(f["name"] == "unitsKwh" and f["bbox"] for f in docs[d["id"]]["fields"]) and docs[d["id"]]["portion"]["days"] == 16
+    # approved, it is calculated, and the result's lineage reaches the entry and, through it, the bill
+    r = await api.post(f"/api/esg/review/{item['id']}/approve", json={"comment": "Matches the BESCOM bill for May."})
+    assert r.status_code == 200, r.text
+    await api.login(ADMIN)
+    run = await api.post("/api/esg/calc/run", json={"fys": ["FY 2026-27"], "title": "FY 2026-27 calculation with the May bill"})
+    assert run.status_code == 200, run.text
+    results = (await api.db.execute(select(M.EsgCalcResult).where(M.EsgCalcResult.runId == run.json()["runId"]))).scalars().all()
+    used = [x for x in results if rec.id in (x.inputRecordIds or [])]
+    assert used, "no result of the run uses the approved bill entry"
+    lin = await api.get(f"/api/esg/calc/results/{used[0].id}/lineage")
+    assert lin.status_code == 200, lin.text
+    row = next(x for x in lin.json()["records"] if x["id"] == rec.id)
+    assert row["origin"] == "ocr" and row["status"] == "APPROVED" and set(row["evidenceIds"]) == set(rec.evidenceIds)
+    got = await api.get(f"/api/esg/evidence/{row['evidenceIds'][0]}/download")
+    assert got.status_code == 200 and got.content[:4] == b"%PDF"
 
 
 async def test_june_is_partial_until_ticked(api):

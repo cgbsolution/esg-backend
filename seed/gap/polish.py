@@ -2,6 +2,10 @@
 through the same endpoints and services the screens call. Nothing here changes a figure.
 
 1. Assurance: the assessor's two queries on the engagement's locked year; the company answered one.
+   The locked year predates the anomaly checks, so its year-end review is recorded: the checks run
+   over the year's approved entries and each site's largest outlier is signed off by the
+   sustainability lead with a reason, which the assessor sees under "Approved over a flag". No
+   entry, factor or run changes.
 2. Copilot: one narrative draft and one question for the latest locked year, answered by the
    configured provider (the mock one on this machine) and logged in ai_calls like any other call.
 3. Legacy import: one site's FY 2022-23 rows of the legacy export, mapped from the suggestions and
@@ -20,7 +24,7 @@ from __future__ import annotations
 import csv
 import io
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import UploadFile
 from sqlalchemy import func, select
@@ -28,15 +32,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.esg import models as M
-from app.esg.access import audit
+from app.esg.access import audit, fy_bounds
+from app.esg.catalog import METRIC_BY_CODE
 from app.esg.common import store_bytes
+from app.esg.formatting import month
 from app.esg.frameworks import NARRATIVE_SLOTS
+from app.esg.models_quality import AN_OVERRIDDEN, EsgEntryAnomaly
+from app.esg.quality import service as Q
+from app.esg.quality.anomaly import evaluate
 from app.esg.models_supplier import Q_SUBMITTED
 from app.esg.routers import assurance as A
 from app.esg.routers import value_chain as VC
 from app.esg.suppliers import checks as C
 from app.esg.suppliers import service as S
 from app.esg.suppliers import templates as T
+from app.models.plant import Plant
 from app.models.user import User
 from seed.tenants import Tenant
 
@@ -46,6 +56,8 @@ UTC = timezone.utc
 FY = "FY 2025-26"
 # Partners other specs and tests work on; the returned answer is never one of them.
 KEEP_WAITING = {"VCP-036"}
+# Findings that say a value is unusual for its site; one per site is signed off at the year-end review.
+OUTLIER_RULES = ("MOM_SPIKE", "ZSCORE_HISTORY", "PEER_SITE_OUTLIER", "YOY_SAME_MONTH")
 
 
 def _now() -> datetime:
@@ -84,6 +96,66 @@ async def _queries(db: AsyncSession, t: Tenant, setting: M.EsgTenantSetting) -> 
         question="How is borewell withdrawal measured at sites without a flow meter? Please share the calibration records "
                  "for the meters that are installed."), ctx=actx, db=db)
     return f"2 queries on {e.fy} (1 answered)"
+
+
+def _distance(observed: float | None, low: float | None, high: float | None) -> float:
+    """How far outside its expected band a value is, as a ratio: 1 is on the edge."""
+    if observed is None:
+        return 0.0
+    if high is not None and observed > high:
+        return observed / high if high > 0 else 1e9
+    if low is not None and observed < low:
+        return low / observed if observed > 0 else 1e9
+    return 1.0
+
+
+async def _year_end_review(db: AsyncSession, t: Tenant, setting: M.EsgTenantSetting) -> str:
+    lead = await _user(db, t, "sustainability.lead")
+    locked = await A._locked_fys(db, t.partition)
+    if lead is None or not locked:
+        return "skipped (no lead or locked year)"
+    fy = locked[-1]
+    a, b = fy_bounds(fy)
+    if (await db.execute(select(func.count()).select_from(EsgEntryAnomaly).where(
+            EsgEntryAnomaly.partition == t.partition, EsgEntryAnomaly.periodMonth >= a, EsgEntryAnomaly.periodMonth <= b))).scalar_one():
+        return "already there"
+    recs = (await db.execute(select(M.EsgActivityRecord).where(
+        M.EsgActivityRecord.partition == t.partition, M.EsgActivityRecord.status == M.REC_APPROVED,
+        M.EsgActivityRecord.isCurrent.is_(True), M.EsgActivityRecord.periodMonth >= a,
+        M.EsgActivityRecord.periodMonth <= b))).scalars().all()
+    rules = await Q.load_rules(db, t.partition)
+    types = {p.plantId: p.siteType for p in (await db.execute(select(M.EsgSiteProfile).where(
+        M.EsgSiteProfile.partition == t.partition))).scalars()}
+    best: dict[str, tuple] = {}
+    for r, entry in await Q.build_entries(db, t.partition, list(recs)):
+        th = Q.effective(rules, r.metricCode, types.get(r.plantId))
+        found = evaluate(entry, th)
+        outliers = [f for f in found if f.rule in OUTLIER_RULES]
+        if not outliers:
+            continue
+        key = (-max(_distance(f.observed, f.expected_low, f.expected_high) for f in outliers), r.periodMonth, r.metricCode, r.id)
+        if r.plantId not in best or key < best[r.plantId][0]:
+            best[r.plantId] = (key, r, found, th.version())
+    if not best:
+        return f"no outliers in {fy}"
+    # the review sits the day before the year's last month was locked
+    last_lock = (await db.execute(select(func.max(M.EsgReportingPeriod.lockedAt)).where(
+        M.EsgReportingPeriod.partition == t.partition, M.EsgReportingPeriod.fy == fy))).scalar_one()
+    at = (last_lock - timedelta(days=1)) if last_lock else _now()
+    sites = {p.id: p.name for p in (await db.execute(select(Plant).where(Plant.id.in_(list(best))))).scalars()}
+    for _key, r, found, version in sorted(best.values(), key=lambda x: (sites.get(x[1].plantId, ""), x[1].periodMonth)):
+        metric = METRIC_BY_CODE.get(r.metricCode, {}).get("name", r.metricCode)
+        just = (f"Year-end review before locking {fy}: checked with {sites.get(r.plantId, 'the site')} against the "
+                f"{metric.lower()} register for {month(r.periodMonth)}. The figure is correct as recorded.")
+        for f in found:
+            db.add(EsgEntryAnomaly(partition=t.partition, recordId=r.id, taskId=r.taskId, plantId=r.plantId, periodMonth=r.periodMonth,
+                                   metricCode=r.metricCode, ruleCode=f.rule, severity=f.severity, observed=f.observed,
+                                   expectedLow=f.expected_low, expectedHigh=f.expected_high, explanation=f.explanation,
+                                   suggestionJson=f.suggestion, computedAt=at, rulesVersion=version, status=AN_OVERRIDDEN,
+                                   resolvedById=lead.id, resolvedAt=at, reasonCode="VERIFIED_WITH_SITE", justification=just))
+        await audit(db, t.partition, lead, "ANOMALY_SIGN_OFF", "EsgActivityRecord", r.id,
+                    {"fy": fy, "rules": sorted({f.rule for f in found}), "yearEndReview": True}, reason=just)
+    return f"{len(best)} site outliers in {fy} signed off at the year-end review"
 
 
 async def _copilot(db: AsyncSession, t: Tenant, setting: M.EsgTenantSetting) -> str:
@@ -209,7 +281,7 @@ async def _suppliers(db: AsyncSession, t: Tenant, setting: M.EsgTenantSetting) -
 async def seed(db: AsyncSession, t: Tenant) -> str:
     setting = await _setting(db, t)
     out = {}
-    for name, part in (("queries", _queries), ("copilot", _copilot), ("legacy", _legacy), ("chemistry", _chemistry), ("suppliers", _suppliers)):
+    for name, part in (("queries", _queries), ("review", _year_end_review), ("copilot", _copilot), ("legacy", _legacy), ("chemistry", _chemistry), ("suppliers", _suppliers)):
         out[name] = await part(db, t, setting)
         await db.commit()
     return "; ".join(f"{k}: {v}" for k, v in out.items())

@@ -204,8 +204,9 @@ def test_value_chain_brsr(client):
     assert r.status_code == 200
     d = r.json()
     up = d["upstream"]
-    # accepted answers only: the seed accepts four of the eight answered, four wait for review
-    assert up["partnersTwoPct"] == 10 and up["respondents"] >= 4 and up["respondents"] + up["awaitingReview"] >= 8
+    # accepted answers only: the seed accepts four of the eight answered, three wait for review and one
+    # was sent back to its supplier (seed/gap/polish.py)
+    assert up["partnersTwoPct"] == 10 and up["respondents"] >= 4 and up["respondents"] + up["awaitingReview"] >= 7
     m = {x["code"]: x for x in up["metrics"]}
     assert m["VC.COVERAGE_COUNT_PCT"]["value"] >= 40
     assert m["VC.RENEWABLE_PCT"]["computable"] and m["VC.RENEWABLE_PCT"]["unit"] == "%"

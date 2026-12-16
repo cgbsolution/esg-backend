@@ -376,12 +376,16 @@ async def test_blocking_check_needs_reason_and_justification(api):
 async def test_value_chain_figures_use_accepted_answers_only(api):
     await api.login(PROC)
     up = (await api.get("/api/esg/value-chain/brsr")).json()["upstream"]
-    assert up["respondents"] == 4 and up["awaitingReview"] == 4
-    queue = (await api.get("/api/esg/suppliers/review")).json()
-    clean = next(x for x in queue["items"] if not x["blocking"])
-    assert (await api.post(f"/api/esg/suppliers/review/{clean['questionnaireId']}/accept", json={})).status_code == 200
+    assert up["respondents"] == 4 and up["awaitingReview"] == 3  # the fourth answer was sent back (seed/gap/polish.py)
+    # a 2% partner's answer (the waiting ones carry a blocking check, so the reviewer gives a reason)
+    queue = (await api.get("/api/esg/suppliers/review", params={"fy": "FY 2025-26"})).json()
+    item = next(x for x in queue["items"] if x["partnerCode"] == "VCP-001")
+    body = {"reasonCode": "VERIFIED_WITH_SITE", "justification": "Checked the figures with the supplier's plant head on a call."} \
+        if item["blocking"] else {}
+    r = await api.post(f"/api/esg/suppliers/review/{item['questionnaireId']}/accept", json=body)
+    assert r.status_code == 200, r.text
     up = (await api.get("/api/esg/value-chain/brsr")).json()["upstream"]
-    assert up["respondents"] == 5 and up["awaitingReview"] == 3
+    assert up["respondents"] == 5 and up["awaitingReview"] == 2
 
 
 async def test_accepted_partner_is_not_asked_again(api):
