@@ -1,0 +1,35 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S11,Month,May 2026
+Approved in SafeOps360,2026-06-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,25720.0,
+Hours worked — other than permanent employees,3209.0,
+Hours worked — permanent workers,131522.0,
+Hours worked — other than permanent workers,86396.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,1.0,INC-KTW-S11-2605-001
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,2.0,INC-KTW-S11-2605-001 INC-KTW-S11-2605-002
+Safety-related incidents,3.0,INC-KTW-S11-2605-001 INC-KTW-S11-2605-002 INC-KTW-S11-2605-003
+People trained on health and safety,51.0,
+Exposure hours (manhours),246847.0,
+Lost-time injuries,1.0,INC-KTW-S11-2605-001
+Recordable injuries,2.0,INC-KTW-S11-2605-001 INC-KTW-S11-2605-002
+Fatalities,0.0,
+Near misses reported,7.0,INC-KTW-S11-2605-004 INC-KTW-S11-2605-005 INC-KTW-S11-2605-006 INC-KTW-S11-2605-007 INC-KTW-S11-2605-008 INC-KTW-S11-2605-009 INC-KTW-S11-2605-010
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S11-2605-001,2026-05-15,LTI,WRK,PERM,no,Slip on wet floor near the washing bay,1
+INC-KTW-S11-2605-002,2026-05-05,MTC,WRK,PERM,no,Needle prick on the line,1
+INC-KTW-S11-2605-003,2026-05-12,FAC,WRK,PERM,no,Minor scrape on a rack edge,1
+INC-KTW-S11-2605-004,2026-05-19,NEAR_MISS,EMP,PERM,no,Pallet nearly toppled in the stores,1
+INC-KTW-S11-2605-005,2026-05-15,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1
+INC-KTW-S11-2605-006,2026-05-14,NEAR_MISS,WRK,OTHER,no,Forklift near-miss at a blind corner,1
+INC-KTW-S11-2605-007,2026-05-22,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-KTW-S11-2605-008,2026-05-23,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1
+INC-KTW-S11-2605-009,2026-05-28,NEAR_MISS,WRK,OTHER,no,Steam hose found leaking,1
+INC-KTW-S11-2605-010,2026-05-26,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1

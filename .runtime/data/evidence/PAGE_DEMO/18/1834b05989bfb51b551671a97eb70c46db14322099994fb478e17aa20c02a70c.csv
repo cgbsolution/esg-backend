@@ -1,0 +1,43 @@
+SafeOps360 tenant,PAGE_DEMO,Site,PAGE-S01,Month,Jan 2026
+Approved in SafeOps360,2026-02-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,33347.0,
+Hours worked — other than permanent employees,3472.0,
+Hours worked — permanent workers,136758.0,
+Hours worked — other than permanent workers,70194.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,2.0,INC-PAGE-S01-2601-001 INC-PAGE-S01-2601-002
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,2.0,INC-PAGE-S01-2601-001 INC-PAGE-S01-2601-002
+Safety-related incidents,6.0,INC-PAGE-S01-2601-001 INC-PAGE-S01-2601-002 INC-PAGE-S01-2601-003 INC-PAGE-S01-2601-004 INC-PAGE-S01-2601-005 INC-PAGE-S01-2601-018
+People trained on health and safety,138.0,
+Exposure hours (manhours),243771.0,
+Lost-time injuries,2.0,INC-PAGE-S01-2601-001 INC-PAGE-S01-2601-002
+Recordable injuries,2.0,INC-PAGE-S01-2601-001 INC-PAGE-S01-2601-002
+Fatalities,0.0,
+Near misses reported,12.0,INC-PAGE-S01-2601-006 INC-PAGE-S01-2601-007 INC-PAGE-S01-2601-008 INC-PAGE-S01-2601-009 INC-PAGE-S01-2601-010 INC-PAGE-S01-2601-011 INC-PAGE-S01-2601-012 INC-PAGE-S01-2601-013 INC-PAGE-S01-2601-014 INC-PAGE-S01-2601-015 INC-PAGE-S01-2601-016 INC-PAGE-S01-2601-017
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-PAGE-S01-2601-001,2026-01-27,LTI,WRK,PERM,no,Slip on wet floor near the washing bay,1
+INC-PAGE-S01-2601-002,2026-01-14,LTI,WRK,PERM,no,Eye irritation from lint — reclassified: three days off on the doctor's advice,2
+INC-PAGE-S01-2601-003,2026-01-06,FAC,WRK,OTHER,no,"Headache in the heat, rested",1
+INC-PAGE-S01-2601-004,2026-01-05,FAC,WRK,OTHER,no,Splinter from a pallet,1
+INC-PAGE-S01-2601-005,2026-01-08,FAC,WRK,OTHER,no,Minor scrape on a rack edge,1
+INC-PAGE-S01-2601-006,2026-01-18,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-PAGE-S01-2601-007,2026-01-20,NEAR_MISS,EMP,PERM,no,Forklift near-miss at a blind corner,1
+INC-PAGE-S01-2601-008,2026-01-21,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1
+INC-PAGE-S01-2601-009,2026-01-06,NEAR_MISS,WRK,OTHER,no,Loose cable across the aisle,1
+INC-PAGE-S01-2601-010,2026-01-20,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1
+INC-PAGE-S01-2601-011,2026-01-14,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-PAGE-S01-2601-012,2026-01-25,NEAR_MISS,WRK,OTHER,no,Loose cable across the aisle,1
+INC-PAGE-S01-2601-013,2026-01-16,NEAR_MISS,EMP,PERM,no,Pallet nearly toppled in the stores,1
+INC-PAGE-S01-2601-014,2026-01-23,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-PAGE-S01-2601-015,2026-01-20,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-PAGE-S01-2601-016,2026-01-09,NEAR_MISS,WRK,OTHER,no,Pallet nearly toppled in the stores,1
+INC-PAGE-S01-2601-017,2026-01-07,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-PAGE-S01-2601-018,2026-01-20,PROPERTY,WRK,PERM,no,Rack damaged by a pallet truck,1

@@ -1,0 +1,36 @@
+SafeOps360 tenant,PAGE_DEMO,Site,PAGE-S04,Month,May 2026
+Approved in SafeOps360,2026-06-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,23343.0,
+Hours worked — other than permanent employees,2587.0,
+Hours worked — permanent workers,103416.0,
+Hours worked — other than permanent workers,69648.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,2.0,INC-PAGE-S04-2605-001 INC-PAGE-S04-2605-002
+Safety-related incidents,4.0,INC-PAGE-S04-2605-001 INC-PAGE-S04-2605-002 INC-PAGE-S04-2605-003 INC-PAGE-S04-2605-004
+People trained on health and safety,77.0,
+Exposure hours (manhours),198994.0,
+Lost-time injuries,0.0,
+Recordable injuries,2.0,INC-PAGE-S04-2605-001 INC-PAGE-S04-2605-002
+Fatalities,0.0,
+Near misses reported,7.0,INC-PAGE-S04-2605-005 INC-PAGE-S04-2605-006 INC-PAGE-S04-2605-007 INC-PAGE-S04-2605-008 INC-PAGE-S04-2605-009 INC-PAGE-S04-2605-010 INC-PAGE-S04-2605-011
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-PAGE-S04-2605-001,2026-05-27,MTC,WRK,OTHER,no,Minor burn at the steam press,1
+INC-PAGE-S04-2605-002,2026-05-02,MTC,WRK,PERM,no,Eye irritation from lint,1
+INC-PAGE-S04-2605-003,2026-05-02,FAC,WRK,PERM,no,"Small cut, first aid given",1
+INC-PAGE-S04-2605-004,2026-05-18,FAC,WRK,OTHER,no,Splinter from a pallet,1
+INC-PAGE-S04-2605-005,2026-05-21,NEAR_MISS,EMP,PERM,no,Fire exit partly blocked by cartons,1
+INC-PAGE-S04-2605-006,2026-05-12,NEAR_MISS,EMP,PERM,no,Fire exit partly blocked by cartons,1
+INC-PAGE-S04-2605-007,2026-05-08,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-PAGE-S04-2605-008,2026-05-12,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-PAGE-S04-2605-009,2026-05-12,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-PAGE-S04-2605-010,2026-05-21,NEAR_MISS,EMP,PERM,no,Pallet nearly toppled in the stores,1
+INC-PAGE-S04-2605-011,2026-05-28,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1

@@ -1,0 +1,34 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S03,Month,May 2026
+Approved in SafeOps360,2026-06-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,20630.0,
+Hours worked — other than permanent employees,2663.0,
+Hours worked — permanent workers,109848.0,
+Hours worked — other than permanent workers,71692.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,0.0,
+Safety-related incidents,1.0,INC-KTW-S03-2605-001
+People trained on health and safety,56.0,
+Exposure hours (manhours),204833.0,
+Lost-time injuries,0.0,
+Recordable injuries,0.0,
+Fatalities,0.0,
+Near misses reported,8.0,INC-KTW-S03-2605-002 INC-KTW-S03-2605-003 INC-KTW-S03-2605-004 INC-KTW-S03-2605-005 INC-KTW-S03-2605-006 INC-KTW-S03-2605-007 INC-KTW-S03-2605-008 INC-KTW-S03-2605-009
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S03-2605-001,2026-05-22,FAC,WRK,PERM,no,Minor scrape on a rack edge,1
+INC-KTW-S03-2605-002,2026-05-10,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-KTW-S03-2605-003,2026-05-18,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-KTW-S03-2605-004,2026-05-24,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S03-2605-005,2026-05-04,NEAR_MISS,WRK,OTHER,no,Steam hose found leaking,1
+INC-KTW-S03-2605-006,2026-05-04,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S03-2605-007,2026-05-12,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S03-2605-008,2026-05-13,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S03-2605-009,2026-05-07,NEAR_MISS,WRK,OTHER,no,Steam hose found leaking,1

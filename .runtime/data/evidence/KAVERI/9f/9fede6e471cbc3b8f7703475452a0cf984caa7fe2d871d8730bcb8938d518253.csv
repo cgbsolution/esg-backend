@@ -1,0 +1,36 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S15,Month,Apr 2026
+Approved in SafeOps360,2026-05-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,23567.0,
+Hours worked — other than permanent employees,3089.0,
+Hours worked — permanent workers,127779.0,
+Hours worked — other than permanent workers,60640.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,1.0,INC-KTW-S15-2604-001
+Safety-related incidents,5.0,INC-KTW-S15-2604-001 INC-KTW-S15-2604-002 INC-KTW-S15-2604-003 INC-KTW-S15-2604-004 INC-KTW-S15-2604-011
+People trained on health and safety,50.0,
+Exposure hours (manhours),215075.0,
+Lost-time injuries,0.0,
+Recordable injuries,1.0,INC-KTW-S15-2604-001
+Fatalities,0.0,
+Near misses reported,6.0,INC-KTW-S15-2604-005 INC-KTW-S15-2604-006 INC-KTW-S15-2604-007 INC-KTW-S15-2604-008 INC-KTW-S15-2604-009 INC-KTW-S15-2604-010
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S15-2604-001,2026-04-28,MTC,WRK,PERM,no,Finger cut on a carton strap,1
+INC-KTW-S15-2604-002,2026-04-10,FAC,WRK,PERM,no,Splinter from a pallet,1
+INC-KTW-S15-2604-003,2026-04-18,FAC,WRK,PERM,no,Minor scrape on a rack edge,1
+INC-KTW-S15-2604-004,2026-04-10,FAC,WRK,PERM,no,Splinter from a pallet,1
+INC-KTW-S15-2604-005,2026-04-08,NEAR_MISS,WRK,OTHER,no,Forklift near-miss at a blind corner,1
+INC-KTW-S15-2604-006,2026-04-26,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-KTW-S15-2604-007,2026-04-11,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-KTW-S15-2604-008,2026-04-08,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-KTW-S15-2604-009,2026-04-12,NEAR_MISS,EMP,OTHER,no,Steam hose found leaking,1
+INC-KTW-S15-2604-010,2026-04-06,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-KTW-S15-2604-011,2026-04-12,PROPERTY,WRK,PERM,no,Rack damaged by a pallet truck,1

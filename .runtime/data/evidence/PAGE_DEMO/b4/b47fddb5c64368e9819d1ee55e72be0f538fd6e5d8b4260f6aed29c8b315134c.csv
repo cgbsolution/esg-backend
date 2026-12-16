@@ -1,0 +1,34 @@
+SafeOps360 tenant,PAGE_DEMO,Site,PAGE-S11,Month,Apr 2026
+Approved in SafeOps360,2026-05-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,34858.0,
+Hours worked — other than permanent employees,3965.0,
+Hours worked — permanent workers,159407.0,
+Hours worked — other than permanent workers,76626.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,0.0,
+Safety-related incidents,7.0,INC-PAGE-S11-2604-001 INC-PAGE-S11-2604-002 INC-PAGE-S11-2604-003 INC-PAGE-S11-2604-004 INC-PAGE-S11-2604-005 INC-PAGE-S11-2604-006 INC-PAGE-S11-2604-007
+People trained on health and safety,63.0,
+Exposure hours (manhours),274856.0,
+Lost-time injuries,0.0,
+Recordable injuries,0.0,
+Fatalities,0.0,
+Near misses reported,2.0,INC-PAGE-S11-2604-008 INC-PAGE-S11-2604-009
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-PAGE-S11-2604-001,2026-04-12,FAC,WRK,PERM,no,Splinter from a pallet,1
+INC-PAGE-S11-2604-002,2026-04-22,FAC,WRK,PERM,no,"Small cut, first aid given",1
+INC-PAGE-S11-2604-003,2026-04-13,FAC,WRK,OTHER,no,Splinter from a pallet,1
+INC-PAGE-S11-2604-004,2026-04-13,FAC,WRK,PERM,no,"Headache in the heat, rested",1
+INC-PAGE-S11-2604-005,2026-04-19,FAC,WRK,PERM,no,Splinter from a pallet,1
+INC-PAGE-S11-2604-006,2026-04-04,FAC,WRK,PERM,no,"Headache in the heat, rested",1
+INC-PAGE-S11-2604-007,2026-04-20,FAC,WRK,OTHER,no,"Headache in the heat, rested",1
+INC-PAGE-S11-2604-008,2026-04-06,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-PAGE-S11-2604-009,2026-04-26,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1

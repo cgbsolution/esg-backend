@@ -1,0 +1,36 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S07,Month,Jun 2026
+Approved in SafeOps360,2026-07-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,25853.0,
+Hours worked — other than permanent employees,2977.0,
+Hours worked — permanent workers,120042.0,
+Hours worked — other than permanent workers,80162.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,2.0,INC-KTW-S07-2606-001 INC-KTW-S07-2606-002
+Safety-related incidents,4.0,INC-KTW-S07-2606-001 INC-KTW-S07-2606-002 INC-KTW-S07-2606-003 INC-KTW-S07-2606-011
+People trained on health and safety,122.0,
+Exposure hours (manhours),229034.0,
+Lost-time injuries,0.0,
+Recordable injuries,2.0,INC-KTW-S07-2606-001 INC-KTW-S07-2606-002
+Fatalities,0.0,
+Near misses reported,7.0,INC-KTW-S07-2606-004 INC-KTW-S07-2606-005 INC-KTW-S07-2606-006 INC-KTW-S07-2606-007 INC-KTW-S07-2606-008 INC-KTW-S07-2606-009 INC-KTW-S07-2606-010
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S07-2606-001,2026-06-07,MTC,WRK,OTHER,no,Wrist strain at the folding table,1
+INC-KTW-S07-2606-002,2026-06-25,MTC,WRK,OTHER,no,Wrist strain at the folding table,1
+INC-KTW-S07-2606-003,2026-06-24,FAC,WRK,OTHER,no,"Headache in the heat, rested",1
+INC-KTW-S07-2606-004,2026-06-08,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-KTW-S07-2606-005,2026-06-13,NEAR_MISS,WRK,OTHER,no,Pallet nearly toppled in the stores,1
+INC-KTW-S07-2606-006,2026-06-25,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-KTW-S07-2606-007,2026-06-13,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1
+INC-KTW-S07-2606-008,2026-06-19,NEAR_MISS,WRK,OTHER,no,Loose cable across the aisle,1
+INC-KTW-S07-2606-009,2026-06-05,NEAR_MISS,WRK,OTHER,no,Forklift near-miss at a blind corner,1
+INC-KTW-S07-2606-010,2026-06-08,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S07-2606-011,2026-06-11,PROPERTY,WRK,PERM,no,Rack damaged by a pallet truck,1

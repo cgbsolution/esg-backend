@@ -27,7 +27,8 @@ def pack(inp: calc.Inputs) -> bytes:
         "engine": inp.engine, "fys": inp.fys, "records": sorted(r.id for r in inp.records),
         "sets": [{"id": s.id, "from": s.effective_from.isoformat(), "to": s.effective_to.isoformat() if s.effective_to else None}
                  for s in sorted(inp.sets, key=lambda s: s.id)],
-        "overrides": [[o.partner_id, o.category_metric, o.spend_inr, o.tco2e] for o in inp.overrides],
+        "overrides": [[o.partner_id, o.category_metric, o.spend_inr, o.tco2e, *([o.verified, o.source] if o.tagged else [])]
+                      for o in inp.overrides],
         "siteTypes": dict(sorted(inp.site_types.items())),
     }
     if inp.extras:

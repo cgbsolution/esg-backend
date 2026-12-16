@@ -1,0 +1,37 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S14,Month,Jun 2026
+Approved in SafeOps360,not yet
+
+Figure,Value,Incidents
+Hours worked — permanent employees,31069.0,
+Hours worked — other than permanent employees,3321.0,
+Hours worked — permanent workers,131664.0,
+Hours worked — other than permanent workers,89414.0,
+Lost-time injuries — employees,1.0,INC-KTW-S14-2606-001
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,1.0,INC-KTW-S14-2606-001
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,1.0,INC-KTW-S14-2606-001
+Recordable injuries — workers,2.0,INC-KTW-S14-2606-002 INC-KTW-S14-2606-003
+Safety-related incidents,4.0,INC-KTW-S14-2606-001 INC-KTW-S14-2606-002 INC-KTW-S14-2606-003 INC-KTW-S14-2606-012
+People trained on health and safety,63.0,
+Exposure hours (manhours),255468.0,
+Lost-time injuries,1.0,INC-KTW-S14-2606-001
+Recordable injuries,3.0,INC-KTW-S14-2606-001 INC-KTW-S14-2606-002 INC-KTW-S14-2606-003
+Fatalities,0.0,
+Near misses reported,8.0,INC-KTW-S14-2606-004 INC-KTW-S14-2606-005 INC-KTW-S14-2606-006 INC-KTW-S14-2606-007 INC-KTW-S14-2606-008 INC-KTW-S14-2606-009 INC-KTW-S14-2606-010 INC-KTW-S14-2606-011
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S14-2606-001,2026-06-02,LTI,EMP,PERM,yes,Cut from a cutting-table blade — fracture,1
+INC-KTW-S14-2606-002,2026-06-08,MTC,WRK,OTHER,no,Minor burn at the steam press,1
+INC-KTW-S14-2606-003,2026-06-27,MTC,WRK,OTHER,no,Wrist strain at the folding table,1
+INC-KTW-S14-2606-004,2026-06-04,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S14-2606-005,2026-06-12,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1
+INC-KTW-S14-2606-006,2026-06-12,NEAR_MISS,WRK,OTHER,no,Steam hose found leaking,1
+INC-KTW-S14-2606-007,2026-06-03,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S14-2606-008,2026-06-28,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S14-2606-009,2026-06-01,NEAR_MISS,WRK,OTHER,no,Pallet nearly toppled in the stores,1
+INC-KTW-S14-2606-010,2026-06-22,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1
+INC-KTW-S14-2606-011,2026-06-19,NEAR_MISS,EMP,PERM,no,Steam hose found leaking,1
+INC-KTW-S14-2606-012,2026-06-12,PROPERTY,WRK,OTHER,no,Rack damaged by a pallet truck,1

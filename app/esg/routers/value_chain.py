@@ -45,6 +45,7 @@ from ..access import EsgCtx, audit, client_ip, require_esg
 from ..formatting import day, num
 from ..common import site_map, store_bytes, user_names
 from ..dq import run_dq
+from ..flags import need_flag
 from ..suppliers import service as SS
 
 router = APIRouter(prefix="/api/esg", tags=["esg-value_chain"])
@@ -54,6 +55,19 @@ VC = "ESG.VALUE_CHAIN"
 VC_MOD = "ESG_VALUE_CHAIN"
 CHEM = "ESG.CHEMISTRY"
 CHEM_MOD = "ESG_CHEMISTRY"
+
+APPAREL_METRICS = ("VC.WASTEWATER_CONFORMANCE_PCT", "VC.MRSL_CONFORMANCE_PCT")
+
+
+def _chem():
+    """Chemistry is an apparel feature (WS4): hidden, like Higg, for a company without ``ff_apparel``."""
+    dep = require_esg(CHEM, CHEM_MOD)
+
+    async def inner(ctx: EsgCtx = Depends(dep)) -> EsgCtx:
+        need_flag(ctx, "ff_apparel")
+        return ctx
+    return inner
+
 
 TEMPLATE_CODE = "BRSR_CORE_LITE_APPAREL"
 PORTAL_PATH = "/esg-supplier/"
@@ -473,7 +487,7 @@ async def value_chain_brsr(fy: str | None = None, ctx: EsgCtx = Depends(require_
              "value": round(sum(water), 0) if water else None, "basis": f"{len(water)} respondents"},
             {"code": "VC.WASTEWATER_CONFORMANCE_PCT", "label": "Respondents declaring wastewater within limits (excluding audit contradictions)",
              "unit": "%", "value": round(len(ww_ok) * 100 / len(ww), 1) if ww else None,
-             "basis": f"{len(ww_ok)} of {len(ww)}; {len(contra)} contradicted by a site audit"},
+             "basis": f"{len(ww_ok)} of {len(ww)}; {len(contra)} contradicted by a site audit or a failed test"},
             {"code": "VC.MRSL_CONFORMANCE_PCT", "label": "Respondents declaring MRSL conformance", "unit": "%",
              "value": round(sum(1 for r in mrsl if _yes(r.answer)) * 100 / len(mrsl), 1) if mrsl else None, "basis": f"{len(mrsl)} respondents"},
             {"code": "VC.LTIFR", "label": "LTIFR (weighted by value of business)", "unit": "per million hours worked", "value": wavg(ltifr),
@@ -481,6 +495,8 @@ async def value_chain_brsr(fy: str | None = None, ctx: EsgCtx = Depends(require_
             {"code": "VC.WOMEN_PCT", "label": "Women in partners' workforce (weighted)", "unit": "%", "value": wavg(women),
              "basis": f"{len(women)} respondents"},
         ]
+        if not ctx.flags.get("ff_apparel"):
+            metrics = [m for m in metrics if m["code"] not in APPAREL_METRICS]
         for m in metrics:
             m["computable"] = not nc(m["value"])
             if not m["computable"]:
@@ -702,11 +718,13 @@ async def _next_capa_no(db: AsyncSession) -> int:
 
 
 @router.post("/chemistry/screen")
-async def chemistry_screen(ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), db: AsyncSession = Depends(get_db)):
+async def chemistry_screen(ctx: EsgCtx = Depends(_chem()), db: AsyncSession = Depends(get_db)):
+    """Screen the sites' inventories (a substance on the MRSL or RSL raises a CAPA) and, with ZDHC (WS4),
+    the suppliers' inventories, against the substances and the uploaded ZDHC conformance list."""
+    from ..apparel import zdhc as Z
+
     subs = (await db.execute(select(M.EsgRestrictedSubstance).where(M.EsgRestrictedSubstance.partition == ctx.partition))).scalars().all()
-    by_cas: dict[str, M.EsgRestrictedSubstance] = {}
-    for s in sorted(subs, key=lambda s: s.listCode != "MRSL"):  # MRSL hit wins over RSL for the same CAS
-        by_cas.setdefault(s.casNumber.strip(), s)
+    rules, zlist = await Z.screen_rules(db, ctx.partition, _today())
     chems = [c for c in (await db.execute(select(M.EsgSiteChemical).where(M.EsgSiteChemical.partition == ctx.partition))).scalars()
              if ctx.can_see_site(c.plantId)]
     sm = await site_map(db, ctx.partition)
@@ -714,15 +732,14 @@ async def chemistry_screen(ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), d
         M.EsgIssueCapa.partition == ctx.partition, M.EsgIssueCapa.sourceKind == "CHEMISTRY"))).scalars()}
     checkers = await _site_checkers(db, list({c.plantId for c in chems}))
     now = _now()
-    counts = {"CONFORMANT": 0, "NON_CONFORMANT": 0, "UNSCREENED": 0}
+    counts = {"CONFORMANT": 0, "NOT_FOUND": 0, "NON_CONFORMANT": 0, "UNSCREENED": 0}
     created: list[str] = []
     failures = []
     next_no = None
     for c in chems:
         cas = (c.casNumber or "").strip()
-        hit = by_cas.get(cas) if cas else None
-        c.conformance = "UNSCREENED" if not cas else ("NON_CONFORMANT" if hit else "CONFORMANT")
-        c.matchedSubstanceId = hit.id if hit else None
+        c.conformance, c.zdhcLevel, zp, hit, c.screenNote = rules.line(c.productName, c.supplierName, cas)
+        c.matchedSubstanceId, c.zdhcProductId = (hit.id if hit else None), (zp.id if zp else None)
         c.screenedAt = now
         counts[c.conformance] += 1
         if not hit:
@@ -750,16 +767,19 @@ async def chemistry_screen(ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), d
         failures.append({"chemicalId": c.id, "plantId": c.plantId, "siteCode": sm.get(c.plantId, {}).get("code"),
                          "productName": c.productName, "casNumber": cas, "substance": hit.substance, "listCode": hit.listCode,
                          "capaRef": capa.refNo, "capaId": capa.id})
+    suppliers = await Z.screen_suppliers(db, ctx, rules, now)
     await audit(db, ctx.partition, ctx.user, "CHEMISTRY_SCREEN", "EsgSiteChemical", None,
-                {"screened": len(chems), **counts, "capasCreated": created})
+                {"screened": len(chems), **counts, "capasCreated": created, "zdhcList": zlist.id if zlist else None,
+                 "suppliers": {k: v for k, v in suppliers.items() if k != "findings"}})
     await db.commit()
-    return {"screened": len(chems), "conformant": counts["CONFORMANT"], "nonConformant": counts["NON_CONFORMANT"],
+    return {"screened": len(chems), "conformant": counts["CONFORMANT"], "notFound": counts["NOT_FOUND"], "nonConformant": counts["NON_CONFORMANT"],
             "unscreened": counts["UNSCREENED"], "capasCreated": created, "failures": failures, "screenedAt": now.isoformat(),
-            "rslVersion": subs[0].listVersion if subs else None}
+            "rslVersion": subs[0].listVersion if subs else None,
+            "zdhcList": {"id": zlist.id, "version": zlist.listVersion, "fileName": zlist.fileName} if zlist else None, "suppliers": suppliers}
 
 
 @router.get("/chemistry/summary")
-async def chemistry_summary(ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), db: AsyncSession = Depends(get_db)):
+async def chemistry_summary(ctx: EsgCtx = Depends(_chem()), db: AsyncSession = Depends(get_db)):
     sm = await site_map(db, ctx.partition)
     rows = (await db.execute(select(M.EsgSiteChemical.plantId, M.EsgSiteChemical.conformance, func.count(), func.max(M.EsgSiteChemical.screenedAt))
                              .where(M.EsgSiteChemical.partition == ctx.partition)
@@ -768,7 +788,7 @@ async def chemistry_summary(ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), 
     for pid, conf, n, last in rows:
         if not ctx.can_see_site(pid):
             continue
-        d = per.setdefault(pid, {"total": 0, "CONFORMANT": 0, "NON_CONFORMANT": 0, "UNSCREENED": 0, "screenedAt": None})
+        d = per.setdefault(pid, {"total": 0, "CONFORMANT": 0, "NOT_FOUND": 0, "NON_CONFORMANT": 0, "UNSCREENED": 0, "screenedAt": None})
         d["total"] += n
         d[conf] = d.get(conf, 0) + n
         if last and (d["screenedAt"] is None or last > d["screenedAt"]):
@@ -783,9 +803,10 @@ async def chemistry_summary(ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), 
         st = ("NOT_SCREENED" if d["screenedAt"] is None else "NON_CONFORMANT" if d["NON_CONFORMANT"] else "CONFORMANT")
         n, f = ww_map.get(pid, (0, 0))
         sites.append({"plantId": pid, "siteCode": s.get("code"), "siteName": s.get("name"), "total": d["total"],
-                      "conformant": d["CONFORMANT"], "nonConformant": d["NON_CONFORMANT"], "unscreened": d["UNSCREENED"],
+                      "conformant": d["CONFORMANT"], "notFound": d["NOT_FOUND"], "nonConformant": d["NON_CONFORMANT"], "unscreened": d["UNSCREENED"],
                       "screenedAt": _iso(d["screenedAt"]), "status": st,
-                      "screenedPct": round((d["CONFORMANT"] + d["NON_CONFORMANT"]) * 100 / d["total"], 1) if d["total"] and d["screenedAt"] else 0.0,
+                      "screenedPct": round((d["CONFORMANT"] + d["NOT_FOUND"] + d["NON_CONFORMANT"]) * 100 / d["total"], 1)
+                      if d["total"] and d["screenedAt"] else 0.0,
                       "openCapas": sum(1 for c in capas if c.plantId == pid and c.status == "OPEN"),
                       "wastewaterTests": n, "wastewaterFailures": f})
     sites.sort(key=lambda x: x["siteCode"] or "")
@@ -795,7 +816,8 @@ async def chemistry_summary(ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), 
     rsl = (await db.execute(select(M.EsgRestrictedSubstance.listVersion).where(M.EsgRestrictedSubstance.partition == ctx.partition).limit(1))).scalar_one_or_none()
     return {"sites": sites, "lastScreenedAt": last, "rslVersion": rsl,
             "totals": {"sites": len(sites), "chemicals": sum(s["total"] for s in sites), "conformant": sum(s["conformant"] for s in sites),
-                       "nonConformant": sum(s["nonConformant"] for s in sites), "unscreened": sum(s["unscreened"] for s in sites),
+                       "notFound": sum(s["notFound"] for s in sites), "nonConformant": sum(s["nonConformant"] for s in sites),
+                       "unscreened": sum(s["unscreened"] for s in sites),
                        "sitesNonConformant": sum(1 for s in sites if s["status"] == "NON_CONFORMANT"),
                        "openCapas": sum(1 for c in capas if c.status == "OPEN"),
                        "wastewaterFailures": sum(s["wastewaterFailures"] for s in sites),
@@ -804,8 +826,8 @@ async def chemistry_summary(ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), 
 
 @router.get("/chemistry/inventory")
 async def chemistry_inventory(plantId: str | None = None,
-                              conformance: str | None = Query(None, pattern="^(CONFORMANT|NON_CONFORMANT|UNSCREENED)$"),
-                              ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), db: AsyncSession = Depends(get_db)):
+                              conformance: str | None = Query(None, pattern="^(CONFORMANT|NOT_FOUND|NON_CONFORMANT|UNSCREENED)$"),
+                              ctx: EsgCtx = Depends(_chem()), db: AsyncSession = Depends(get_db)):
     q = select(M.EsgSiteChemical).where(M.EsgSiteChemical.partition == ctx.partition)
     if plantId:
         if not ctx.can_see_site(plantId):
@@ -817,7 +839,7 @@ async def chemistry_inventory(plantId: str | None = None,
     subs = {s.id: s for s in (await db.execute(select(M.EsgRestrictedSubstance).where(M.EsgRestrictedSubstance.partition == ctx.partition))).scalars()}
     capas = {c.refNo: c for c in (await db.execute(select(M.EsgIssueCapa).where(M.EsgIssueCapa.partition == ctx.partition))).scalars()}
     sm = await site_map(db, ctx.partition)
-    order = {"NON_CONFORMANT": 0, "UNSCREENED": 1, "CONFORMANT": 2}
+    order = {"NON_CONFORMANT": 0, "NOT_FOUND": 1, "UNSCREENED": 2, "CONFORMANT": 3}
     rows.sort(key=lambda c: (order.get(c.conformance, 3), sm.get(c.plantId, {}).get("code") or "", c.productName))
     out = []
     for c in rows:
@@ -825,7 +847,7 @@ async def chemistry_inventory(plantId: str | None = None,
         capa = capas.get(c.capaRef or "")
         out.append({"id": c.id, "plantId": c.plantId, "siteCode": sm.get(c.plantId, {}).get("code"), "productName": c.productName,
                     "supplierName": c.supplierName, "casNumber": c.casNumber, "usage": c.usage, "quantityKg": c.quantityKg,
-                    "conformance": c.conformance, "screenedAt": _iso(c.screenedAt),
+                    "conformance": c.conformance, "screenedAt": _iso(c.screenedAt), "zdhcLevel": c.zdhcLevel, "screenNote": c.screenNote,
                     "matchedSubstance": ({"id": s.id, "substance": s.substance, "listCode": s.listCode, "substanceGroup": s.substanceGroup,
                                           "limitValue": s.limitValue, "limitUnit": s.limitUnit} if s else None),
                     "capa": ({"id": capa.id, "refNo": capa.refNo, "status": capa.status, "dueDate": _iso(capa.dueDate)} if capa else None)})
@@ -833,7 +855,7 @@ async def chemistry_inventory(plantId: str | None = None,
 
 
 @router.get("/chemistry/rsl")
-async def chemistry_rsl(ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), db: AsyncSession = Depends(get_db)):
+async def chemistry_rsl(ctx: EsgCtx = Depends(_chem()), db: AsyncSession = Depends(get_db)):
     rows = (await db.execute(select(M.EsgRestrictedSubstance).where(M.EsgRestrictedSubstance.partition == ctx.partition)
                              .order_by(M.EsgRestrictedSubstance.listCode, M.EsgRestrictedSubstance.substanceGroup, M.EsgRestrictedSubstance.substance))).scalars().all()
     return {"items": [{"id": s.id, "listCode": s.listCode, "listVersion": s.listVersion, "casNumber": s.casNumber, "substance": s.substance,
@@ -853,7 +875,7 @@ def _capa_out(c: M.EsgIssueCapa, sm: dict, chem: M.EsgSiteChemical | None = None
 
 @router.get("/chemistry/capas")
 async def chemistry_capas(state: str | None = Query(None, pattern="^(OPEN|CLOSED)$"),
-                          ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), db: AsyncSession = Depends(get_db)):
+                          ctx: EsgCtx = Depends(_chem()), db: AsyncSession = Depends(get_db)):
     q = select(M.EsgIssueCapa).where(M.EsgIssueCapa.partition == ctx.partition, M.EsgIssueCapa.sourceKind == "CHEMISTRY")
     if state:
         q = q.where(M.EsgIssueCapa.status == state)
@@ -868,7 +890,7 @@ class CloseIn(BaseModel):
 
 
 @router.post("/chemistry/capas/{capa_id}/close")
-async def chemistry_capa_close(capa_id: str, body: CloseIn, ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), db: AsyncSession = Depends(get_db)):
+async def chemistry_capa_close(capa_id: str, body: CloseIn, ctx: EsgCtx = Depends(_chem()), db: AsyncSession = Depends(get_db)):
     c = await db.get(M.EsgIssueCapa, capa_id)
     if c is None or c.partition != ctx.partition or not ctx.can_see_site(c.plantId):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "CAPA not found")
@@ -883,7 +905,7 @@ async def chemistry_capa_close(capa_id: str, body: CloseIn, ctx: EsgCtx = Depend
 
 
 @router.get("/chemistry/wastewater")
-async def chemistry_wastewater(plantId: str | None = None, ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), db: AsyncSession = Depends(get_db)):
+async def chemistry_wastewater(plantId: str | None = None, ctx: EsgCtx = Depends(_chem()), db: AsyncSession = Depends(get_db)):
     sm = await site_map(db, ctx.partition)
     all_rows = [t for t in (await db.execute(select(M.EsgWastewaterTest).where(M.EsgWastewaterTest.partition == ctx.partition)
                                              .order_by(M.EsgWastewaterTest.sampleDate.desc(), M.EsgWastewaterTest.parameter))).scalars().all()
@@ -914,7 +936,7 @@ async def chemistry_wastewater(plantId: str | None = None, ctx: EsgCtx = Depends
 
 @router.get("/chemistry/certificates")
 async def chemistry_certificates(status_: str | None = Query(None, alias="status", pattern="^(VALID|EXPIRING|EXPIRED)$"),
-                                 ctx: EsgCtx = Depends(require_esg(CHEM, CHEM_MOD)), db: AsyncSession = Depends(get_db)):
+                                 ctx: EsgCtx = Depends(_chem()), db: AsyncSession = Depends(get_db)):
     certs = (await db.execute(select(M.EsgInputCertificate).where(M.EsgInputCertificate.partition == ctx.partition)
                               .order_by(M.EsgInputCertificate.validUntil))).scalars().all()
     pnames = {pid: n for pid, n in (await db.execute(select(M.ValueChainPartner.id, M.ValueChainPartner.name).where(

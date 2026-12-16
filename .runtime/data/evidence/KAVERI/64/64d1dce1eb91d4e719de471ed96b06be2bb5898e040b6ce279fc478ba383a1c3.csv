@@ -1,0 +1,42 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S10,Month,Apr 2026
+Approved in SafeOps360,2026-05-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,35090.0,
+Hours worked — other than permanent employees,3773.0,
+Hours worked — permanent workers,149788.0,
+Hours worked — other than permanent workers,72569.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,0.0,
+Safety-related incidents,7.0,INC-KTW-S10-2604-001 INC-KTW-S10-2604-002 INC-KTW-S10-2604-003 INC-KTW-S10-2604-004 INC-KTW-S10-2604-005 INC-KTW-S10-2604-006 INC-KTW-S10-2604-007
+People trained on health and safety,93.0,
+Exposure hours (manhours),261220.0,
+Lost-time injuries,0.0,
+Recordable injuries,0.0,
+Fatalities,0.0,
+Near misses reported,10.0,INC-KTW-S10-2604-008 INC-KTW-S10-2604-009 INC-KTW-S10-2604-010 INC-KTW-S10-2604-011 INC-KTW-S10-2604-012 INC-KTW-S10-2604-013 INC-KTW-S10-2604-014 INC-KTW-S10-2604-015 INC-KTW-S10-2604-016 INC-KTW-S10-2604-017
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S10-2604-001,2026-04-26,FAC,EMP,PERM,no,Minor scrape on a rack edge,1
+INC-KTW-S10-2604-002,2026-04-10,FAC,WRK,PERM,no,Minor scrape on a rack edge,1
+INC-KTW-S10-2604-003,2026-04-28,FAC,WRK,OTHER,no,"Headache in the heat, rested",1
+INC-KTW-S10-2604-004,2026-04-24,FAC,EMP,PERM,no,Splinter from a pallet,1
+INC-KTW-S10-2604-005,2026-04-20,FAC,WRK,PERM,no,Splinter from a pallet,1
+INC-KTW-S10-2604-006,2026-04-08,FAC,WRK,OTHER,no,"Small cut, first aid given",1
+INC-KTW-S10-2604-007,2026-04-01,FAC,WRK,PERM,no,"Headache in the heat, rested",1
+INC-KTW-S10-2604-008,2026-04-01,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S10-2604-009,2026-04-14,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S10-2604-010,2026-04-08,NEAR_MISS,WRK,OTHER,no,Steam hose found leaking,1
+INC-KTW-S10-2604-011,2026-04-04,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-KTW-S10-2604-012,2026-04-16,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S10-2604-013,2026-04-23,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1
+INC-KTW-S10-2604-014,2026-04-20,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1
+INC-KTW-S10-2604-015,2026-04-16,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-KTW-S10-2604-016,2026-04-07,NEAR_MISS,WRK,OTHER,no,Pallet nearly toppled in the stores,1
+INC-KTW-S10-2604-017,2026-04-01,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1

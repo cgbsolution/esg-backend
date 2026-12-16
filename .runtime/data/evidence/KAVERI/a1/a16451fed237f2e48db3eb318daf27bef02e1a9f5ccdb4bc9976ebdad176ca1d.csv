@@ -1,0 +1,32 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S05,Month,Apr 2026
+Approved in SafeOps360,2026-05-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,27828.0,
+Hours worked — other than permanent employees,3440.0,
+Hours worked — permanent workers,140735.0,
+Hours worked — other than permanent workers,66305.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,1.0,INC-KTW-S05-2604-001
+Safety-related incidents,5.0,INC-KTW-S05-2604-001 INC-KTW-S05-2604-002 INC-KTW-S05-2604-003 INC-KTW-S05-2604-004 INC-KTW-S05-2604-005
+People trained on health and safety,124.0,
+Exposure hours (manhours),238308.0,
+Lost-time injuries,0.0,
+Recordable injuries,1.0,INC-KTW-S05-2604-001
+Fatalities,0.0,
+Near misses reported,2.0,INC-KTW-S05-2604-006 INC-KTW-S05-2604-007
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S05-2604-001,2026-04-25,MTC,WRK,OTHER,no,Wrist strain at the folding table,1
+INC-KTW-S05-2604-002,2026-04-01,FAC,WRK,PERM,no,Splinter from a pallet,1
+INC-KTW-S05-2604-003,2026-04-12,FAC,WRK,PERM,no,"Small cut, first aid given",1
+INC-KTW-S05-2604-004,2026-04-13,FAC,EMP,PERM,no,Splinter from a pallet,1
+INC-KTW-S05-2604-005,2026-04-27,FAC,WRK,PERM,no,"Small cut, first aid given",1
+INC-KTW-S05-2604-006,2026-04-14,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1
+INC-KTW-S05-2604-007,2026-04-03,NEAR_MISS,EMP,PERM,no,Fire exit partly blocked by cartons,1

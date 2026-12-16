@@ -1,0 +1,40 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S07,Month,Apr 2026
+Approved in SafeOps360,2026-05-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,29602.0,
+Hours worked — other than permanent employees,3341.0,
+Hours worked — permanent workers,134083.0,
+Hours worked — other than permanent workers,63379.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,2.0,INC-KTW-S07-2604-001 INC-KTW-S07-2604-002
+Safety-related incidents,9.0,INC-KTW-S07-2604-001 INC-KTW-S07-2604-002 INC-KTW-S07-2604-003 INC-KTW-S07-2604-004 INC-KTW-S07-2604-005 INC-KTW-S07-2604-006 INC-KTW-S07-2604-007 INC-KTW-S07-2604-008 INC-KTW-S07-2604-009
+People trained on health and safety,129.0,
+Exposure hours (manhours),230405.0,
+Lost-time injuries,0.0,
+Recordable injuries,2.0,INC-KTW-S07-2604-001 INC-KTW-S07-2604-002
+Fatalities,0.0,
+Near misses reported,6.0,INC-KTW-S07-2604-010 INC-KTW-S07-2604-011 INC-KTW-S07-2604-012 INC-KTW-S07-2604-013 INC-KTW-S07-2604-014 INC-KTW-S07-2604-015
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S07-2604-001,2026-04-04,MTC,WRK,OTHER,no,Eye irritation from lint,1
+INC-KTW-S07-2604-002,2026-04-26,RWC,WRK,PERM,no,Ankle twist on the stairs: restricted duty,1
+INC-KTW-S07-2604-003,2026-04-01,FAC,EMP,PERM,no,"Small cut, first aid given",1
+INC-KTW-S07-2604-004,2026-04-27,FAC,WRK,OTHER,no,Splinter from a pallet,1
+INC-KTW-S07-2604-005,2026-04-13,FAC,WRK,OTHER,no,Splinter from a pallet,1
+INC-KTW-S07-2604-006,2026-04-07,FAC,WRK,OTHER,no,Minor scrape on a rack edge,1
+INC-KTW-S07-2604-007,2026-04-02,FAC,WRK,PERM,no,Minor scrape on a rack edge,1
+INC-KTW-S07-2604-008,2026-04-24,FAC,WRK,PERM,no,Splinter from a pallet,1
+INC-KTW-S07-2604-009,2026-04-02,FAC,EMP,PERM,no,"Small cut, first aid given",1
+INC-KTW-S07-2604-010,2026-04-09,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S07-2604-011,2026-04-23,NEAR_MISS,WRK,OTHER,no,Forklift near-miss at a blind corner,1
+INC-KTW-S07-2604-012,2026-04-24,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-KTW-S07-2604-013,2026-04-17,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S07-2604-014,2026-04-17,NEAR_MISS,EMP,OTHER,no,Pallet nearly toppled in the stores,1
+INC-KTW-S07-2604-015,2026-04-04,NEAR_MISS,WRK,OTHER,no,Pallet nearly toppled in the stores,1

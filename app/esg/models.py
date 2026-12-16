@@ -553,6 +553,10 @@ class ValueChainPartner(TenantScoped, Base, IdMixin, TimestampMixin):
     contactEmail: Mapped[str | None] = mapped_column(String)
     auditFindingSummary: Mapped[dict | None] = mapped_column(JSON)  # outcome of the partner's on-site audit
     scope3EmissionsTco2e: Mapped[float | None] = mapped_column(Float)  # supplier-specific override
+    # Where that figure came from (WS4, migration 0104): a verified figure outranks a self-assessed one.
+    scope3Source: Mapped[str | None] = mapped_column(String)  # supplier_portal | higg_import
+    scope3Verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    scope3SourceRef: Mapped[str | None] = mapped_column(String)
     greenCreditNote: Mapped[str | None] = mapped_column(Text)
 
 
@@ -637,10 +641,14 @@ class EsgSiteChemical(TenantScoped, Base, IdMixin, TimestampMixin):
     casNumber: Mapped[str | None] = mapped_column(String, index=True)
     usage: Mapped[str] = mapped_column(String, nullable=False)  # DYEING|PRINTING|FINISHING|CLEANING|ETP|MAINTENANCE
     quantityKg: Mapped[float] = mapped_column(Float, nullable=False, default=0)
-    conformance: Mapped[str] = mapped_column(String, nullable=False, default="UNSCREENED")  # CONFORMANT|NON_CONFORMANT|UNSCREENED
+    conformance: Mapped[str] = mapped_column(String, nullable=False, default="UNSCREENED")  # CONFORMANT|NOT_FOUND|NON_CONFORMANT|UNSCREENED
     matchedSubstanceId: Mapped[str | None] = mapped_column(String)
     capaRef: Mapped[str | None] = mapped_column(String)
     screenedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # ZDHC conformance list match (WS4, migration 0104)
+    zdhcLevel: Mapped[str | None] = mapped_column(String)
+    zdhcProductId: Mapped[str | None] = mapped_column(String)
+    screenNote: Mapped[str | None] = mapped_column(Text)
 
 
 class EsgWastewaterTest(TenantScoped, Base, IdMixin):

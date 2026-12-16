@@ -1,0 +1,30 @@
+SafeOps360 tenant,PAGE_DEMO,Site,PAGE-S08,Month,May 2026
+Approved in SafeOps360,2026-06-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,27880.0,
+Hours worked — other than permanent employees,2921.0,
+Hours worked — permanent workers,115238.0,
+Hours worked — other than permanent workers,78636.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,0.0,
+Safety-related incidents,0.0,
+People trained on health and safety,60.0,
+Exposure hours (manhours),224675.0,
+Lost-time injuries,0.0,
+Recordable injuries,0.0,
+Fatalities,0.0,
+Near misses reported,5.0,INC-PAGE-S08-2605-001 INC-PAGE-S08-2605-002 INC-PAGE-S08-2605-003 INC-PAGE-S08-2605-004 INC-PAGE-S08-2605-005
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-PAGE-S08-2605-001,2026-05-26,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-PAGE-S08-2605-002,2026-05-02,NEAR_MISS,WRK,OTHER,no,Forklift near-miss at a blind corner,1
+INC-PAGE-S08-2605-003,2026-05-17,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-PAGE-S08-2605-004,2026-05-07,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-PAGE-S08-2605-005,2026-05-11,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1

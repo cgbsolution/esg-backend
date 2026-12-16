@@ -87,12 +87,14 @@ def _v(x: float, q: dict) -> str:
 
 
 def contradiction(q: dict, text: str | None, ncs: list[dict], ref: str = "", when: str = "") -> str | None:
-    """The note when a Yes contradicts a non-conformity the site audit found in an area this question covers."""
+    """The note when a Yes contradicts a non-conformity found in an area this question covers: by the site
+    audit, or (WS4) by ZDHC screening of the supplier's chemicals or a failed wastewater test, which say so in ``by``."""
     if q.get("kind") != "yesno" or T.answered_yes(text) is not True:
         return None
     for f in ncs:
         if f.get("area") in (q.get("auditAreas") or []):
-            return (f"Site audit {ref} ({when or 'date n/a'}) recorded an NC in {f.get('area')}: {str(f.get('note', '')).rstrip('.')}. "
+            who = f.get("by") or f"Site audit {ref} ({when or 'date n/a'})"
+            return (f"{who} recorded an NC in {f.get('area')}: {str(f.get('note', '')).rstrip('.')}. "
                     f"The supplier answered \"{(text or '').strip()[:120]}\".")
     return None
 

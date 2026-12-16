@@ -1,0 +1,37 @@
+SafeOps360 tenant,PAGE_DEMO,Site,PAGE-S03,Month,Jun 2026
+Approved in SafeOps360,2026-07-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,21313.0,
+Hours worked — other than permanent employees,2936.0,
+Hours worked — permanent workers,122533.0,
+Hours worked — other than permanent workers,79037.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,1.0,INC-PAGE-S03-2606-001
+Safety-related incidents,1.0,INC-PAGE-S03-2606-001
+People trained on health and safety,94.0,
+Exposure hours (manhours),225819.0,
+Lost-time injuries,0.0,
+Recordable injuries,1.0,INC-PAGE-S03-2606-001
+Fatalities,0.0,
+Near misses reported,11.0,INC-PAGE-S03-2606-002 INC-PAGE-S03-2606-003 INC-PAGE-S03-2606-004 INC-PAGE-S03-2606-005 INC-PAGE-S03-2606-006 INC-PAGE-S03-2606-007 INC-PAGE-S03-2606-008 INC-PAGE-S03-2606-009 INC-PAGE-S03-2606-010 INC-PAGE-S03-2606-011 INC-PAGE-S03-2606-012
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-PAGE-S03-2606-001,2026-06-04,MTC,WRK,PERM,no,Eye irritation from lint,1
+INC-PAGE-S03-2606-002,2026-06-14,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-PAGE-S03-2606-003,2026-06-03,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1
+INC-PAGE-S03-2606-004,2026-06-26,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-PAGE-S03-2606-005,2026-06-19,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-PAGE-S03-2606-006,2026-06-20,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-PAGE-S03-2606-007,2026-06-27,NEAR_MISS,WRK,OTHER,no,Forklift near-miss at a blind corner,1
+INC-PAGE-S03-2606-008,2026-06-24,NEAR_MISS,EMP,PERM,no,Fire exit partly blocked by cartons,1
+INC-PAGE-S03-2606-009,2026-06-08,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-PAGE-S03-2606-010,2026-06-08,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-PAGE-S03-2606-011,2026-06-16,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-PAGE-S03-2606-012,2026-06-26,NEAR_MISS,WRK,OTHER,no,Loose cable across the aisle,1

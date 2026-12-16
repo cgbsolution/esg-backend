@@ -1,0 +1,33 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S09,Month,May 2026
+Approved in SafeOps360,2026-06-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,22649.0,
+Hours worked — other than permanent employees,2906.0,
+Hours worked — permanent workers,119741.0,
+Hours worked — other than permanent workers,78237.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,0.0,
+Safety-related incidents,0.0,
+People trained on health and safety,70.0,
+Exposure hours (manhours),223533.0,
+Lost-time injuries,0.0,
+Recordable injuries,0.0,
+Fatalities,0.0,
+Near misses reported,8.0,INC-KTW-S09-2605-001 INC-KTW-S09-2605-002 INC-KTW-S09-2605-003 INC-KTW-S09-2605-004 INC-KTW-S09-2605-005 INC-KTW-S09-2605-006 INC-KTW-S09-2605-007 INC-KTW-S09-2605-008
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S09-2605-001,2026-05-25,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-KTW-S09-2605-002,2026-05-03,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-KTW-S09-2605-003,2026-05-28,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S09-2605-004,2026-05-21,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S09-2605-005,2026-05-22,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-KTW-S09-2605-006,2026-05-16,NEAR_MISS,EMP,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S09-2605-007,2026-05-16,NEAR_MISS,WRK,OTHER,no,Loose cable across the aisle,1
+INC-KTW-S09-2605-008,2026-05-03,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1

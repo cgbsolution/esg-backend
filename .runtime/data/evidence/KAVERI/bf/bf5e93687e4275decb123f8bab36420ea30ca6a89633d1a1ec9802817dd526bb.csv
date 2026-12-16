@@ -1,0 +1,38 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S01,Month,Jan 2026
+Approved in SafeOps360,2026-02-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,27728.0,
+Hours worked — other than permanent employees,3569.0,
+Hours worked — permanent workers,147129.0,
+Hours worked — other than permanent workers,70039.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,1.0,INC-KTW-S01-2601-001
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,2.0,INC-KTW-S01-2601-001 INC-KTW-S01-2601-002
+Safety-related incidents,4.0,INC-KTW-S01-2601-001 INC-KTW-S01-2601-002 INC-KTW-S01-2601-003 INC-KTW-S01-2601-004
+People trained on health and safety,99.0,
+Exposure hours (manhours),248465.0,
+Lost-time injuries,1.0,INC-KTW-S01-2601-001
+Recordable injuries,2.0,INC-KTW-S01-2601-001 INC-KTW-S01-2601-002
+Fatalities,0.0,
+Near misses reported,9.0,INC-KTW-S01-2601-005 INC-KTW-S01-2601-006 INC-KTW-S01-2601-007 INC-KTW-S01-2601-008 INC-KTW-S01-2601-009 INC-KTW-S01-2601-010 INC-KTW-S01-2601-011 INC-KTW-S01-2601-012 INC-KTW-S01-2601-013
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S01-2601-001,2026-01-18,LTI,WRK,OTHER,no,Wrist strain at the folding table — reclassified: three days off on the doctor's advice,2
+INC-KTW-S01-2601-002,2026-01-24,MTC,WRK,PERM,no,Eye irritation from lint,1
+INC-KTW-S01-2601-003,2026-01-14,FAC,WRK,PERM,no,"Headache in the heat, rested",1
+INC-KTW-S01-2601-004,2026-01-03,FAC,WRK,PERM,no,"Small cut, first aid given",1
+INC-KTW-S01-2601-005,2026-01-12,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S01-2601-006,2026-01-06,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S01-2601-007,2026-01-05,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S01-2601-008,2026-01-13,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-KTW-S01-2601-009,2026-01-15,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1
+INC-KTW-S01-2601-010,2026-01-15,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-KTW-S01-2601-011,2026-01-26,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S01-2601-012,2026-01-15,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S01-2601-013,2026-01-10,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1

@@ -84,6 +84,15 @@ class Override:
     category_metric: str  # S3_C1_* metric whose spend it replaces
     spend_inr: float
     tco2e: float
+    # WS4: where the figure came from and whether a third party verified it (a verified figure
+    # scores better on reliability). The defaults are what every override meant before.
+    verified: bool = False
+    source: str = "supplier_portal"
+
+    @property
+    def tagged(self) -> bool:
+        """Says more than an override before WS4 did, so the hash and the manifest carry it."""
+        return self.verified or self.source != "supplier_portal"
 
 
 @dataclass
@@ -547,7 +556,9 @@ def inputs_hash(records: list[Rec], sets: list[FSet], overrides: list[Override])
             fid, v = s.factors[code]
             h.update(f"F|{fid}|{code}|{v!r}\n".encode())
     for o in sorted(overrides, key=lambda x: x.partner_id):
-        h.update(f"O|{o.partner_id}|{o.category_metric}|{o.spend_inr!r}|{o.tco2e!r}\n".encode())
+        # An untagged override hashes exactly as it always did, so earlier runs still verify.
+        tag = f"|{o.source}|{'V' if o.verified else 'S'}" if o.tagged else ""
+        h.update(f"O|{o.partner_id}|{o.category_metric}|{o.spend_inr!r}|{o.tco2e!r}{tag}\n".encode())
     return h.hexdigest()
 
 
@@ -623,7 +634,8 @@ async def load_overrides(db: AsyncSession, partition: str, fy: str) -> list[Over
         ValueChainPartner.partition == partition, ValueChainPartner.fyLabel == fy,
         ValueChainPartner.scope3EmissionsTco2e.is_not(None),
     ))).scalars().all()
-    return [Override(p.id, cat_metric[p.category], p.spendInr, p.scope3EmissionsTco2e) for p in rows if p.category in cat_metric]
+    return [Override(p.id, cat_metric[p.category], p.spendInr, p.scope3EmissionsTco2e, bool(p.scope3Verified), p.scope3Source or "supplier_portal")
+            for p in rows if p.category in cat_metric]
 
 
 async def site_types(db: AsyncSession, partition: str) -> dict[str, str]:

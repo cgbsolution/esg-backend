@@ -1,0 +1,30 @@
+SafeOps360 tenant,PAGE_DEMO,Site,PAGE-S09,Month,May 2026
+Approved in SafeOps360,2026-06-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,24731.0,
+Hours worked — other than permanent employees,2698.0,
+Hours worked — permanent workers,107485.0,
+Hours worked — other than permanent workers,72646.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,2.0,INC-PAGE-S09-2605-001 INC-PAGE-S09-2605-002
+Safety-related incidents,2.0,INC-PAGE-S09-2605-001 INC-PAGE-S09-2605-002
+People trained on health and safety,64.0,
+Exposure hours (manhours),207560.0,
+Lost-time injuries,0.0,
+Recordable injuries,2.0,INC-PAGE-S09-2605-001 INC-PAGE-S09-2605-002
+Fatalities,0.0,
+Near misses reported,3.0,INC-PAGE-S09-2605-003 INC-PAGE-S09-2605-004 INC-PAGE-S09-2605-005
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-PAGE-S09-2605-001,2026-05-06,MTC,WRK,PERM,no,Eye irritation from lint,1
+INC-PAGE-S09-2605-002,2026-05-07,MTC,WRK,PERM,no,Finger cut on a carton strap,1
+INC-PAGE-S09-2605-003,2026-05-14,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-PAGE-S09-2605-004,2026-05-01,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-PAGE-S09-2605-005,2026-05-02,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1

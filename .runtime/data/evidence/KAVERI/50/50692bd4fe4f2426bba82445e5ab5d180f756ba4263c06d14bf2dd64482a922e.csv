@@ -1,0 +1,39 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S13,Month,Apr 2026
+Approved in SafeOps360,2026-05-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,34622.0,
+Hours worked — other than permanent employees,4211.0,
+Hours worked — permanent workers,171741.0,
+Hours worked — other than permanent workers,82356.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,1.0,INC-KTW-S13-2604-002
+Recordable injuries — workers,1.0,INC-KTW-S13-2604-001
+Safety-related incidents,6.0,INC-KTW-S13-2604-001 INC-KTW-S13-2604-002 INC-KTW-S13-2604-003 INC-KTW-S13-2604-004 INC-KTW-S13-2604-005 INC-KTW-S13-2604-006
+People trained on health and safety,89.0,
+Exposure hours (manhours),292930.0,
+Lost-time injuries,0.0,
+Recordable injuries,2.0,INC-KTW-S13-2604-001 INC-KTW-S13-2604-002
+Fatalities,0.0,
+Near misses reported,8.0,INC-KTW-S13-2604-007 INC-KTW-S13-2604-008 INC-KTW-S13-2604-009 INC-KTW-S13-2604-010 INC-KTW-S13-2604-011 INC-KTW-S13-2604-012 INC-KTW-S13-2604-013 INC-KTW-S13-2604-014
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S13-2604-001,2026-04-08,MTC,WRK,PERM,no,Minor burn at the steam press,1
+INC-KTW-S13-2604-002,2026-04-22,MTC,EMP,PERM,no,Eye irritation from lint,1
+INC-KTW-S13-2604-003,2026-04-11,FAC,EMP,PERM,no,Splinter from a pallet,1
+INC-KTW-S13-2604-004,2026-04-01,FAC,WRK,OTHER,no,"Small cut, first aid given",1
+INC-KTW-S13-2604-005,2026-04-01,FAC,WRK,PERM,no,"Headache in the heat, rested",1
+INC-KTW-S13-2604-006,2026-04-02,FAC,WRK,PERM,no,"Small cut, first aid given",1
+INC-KTW-S13-2604-007,2026-04-24,NEAR_MISS,WRK,OTHER,no,Forklift near-miss at a blind corner,1
+INC-KTW-S13-2604-008,2026-04-09,NEAR_MISS,EMP,PERM,no,Loose cable across the aisle,1
+INC-KTW-S13-2604-009,2026-04-12,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-KTW-S13-2604-010,2026-04-02,NEAR_MISS,WRK,OTHER,no,Steam hose found leaking,1
+INC-KTW-S13-2604-011,2026-04-05,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S13-2604-012,2026-04-21,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S13-2604-013,2026-04-17,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S13-2604-014,2026-04-03,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1

@@ -1,0 +1,37 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S04,Month,Apr 2026
+Approved in SafeOps360,2026-05-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,28486.0,
+Hours worked — other than permanent employees,3844.0,
+Hours worked — permanent workers,159891.0,
+Hours worked — other than permanent workers,75172.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,2.0,INC-KTW-S04-2604-001 INC-KTW-S04-2604-002
+Safety-related incidents,6.0,INC-KTW-S04-2604-001 INC-KTW-S04-2604-002 INC-KTW-S04-2604-003 INC-KTW-S04-2604-004 INC-KTW-S04-2604-005 INC-KTW-S04-2604-006
+People trained on health and safety,141.0,
+Exposure hours (manhours),267393.0,
+Lost-time injuries,0.0,
+Recordable injuries,2.0,INC-KTW-S04-2604-001 INC-KTW-S04-2604-002
+Fatalities,0.0,
+Near misses reported,6.0,INC-KTW-S04-2604-007 INC-KTW-S04-2604-008 INC-KTW-S04-2604-009 INC-KTW-S04-2604-010 INC-KTW-S04-2604-011 INC-KTW-S04-2604-012
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S04-2604-001,2026-04-28,MTC,WRK,PERM,no,Finger cut on a carton strap,1
+INC-KTW-S04-2604-002,2026-04-21,MTC,WRK,PERM,no,Needle prick on the line,1
+INC-KTW-S04-2604-003,2026-04-06,FAC,EMP,PERM,no,Minor scrape on a rack edge,1
+INC-KTW-S04-2604-004,2026-04-14,FAC,WRK,PERM,no,"Headache in the heat, rested",1
+INC-KTW-S04-2604-005,2026-04-28,FAC,WRK,PERM,no,"Headache in the heat, rested",1
+INC-KTW-S04-2604-006,2026-04-22,FAC,WRK,PERM,no,"Headache in the heat, rested",1
+INC-KTW-S04-2604-007,2026-04-12,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-KTW-S04-2604-008,2026-04-15,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1
+INC-KTW-S04-2604-009,2026-04-18,NEAR_MISS,EMP,PERM,no,Steam hose found leaking,1
+INC-KTW-S04-2604-010,2026-04-23,NEAR_MISS,EMP,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S04-2604-011,2026-04-03,NEAR_MISS,EMP,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S04-2604-012,2026-04-14,NEAR_MISS,EMP,PERM,no,Loose cable across the aisle,1

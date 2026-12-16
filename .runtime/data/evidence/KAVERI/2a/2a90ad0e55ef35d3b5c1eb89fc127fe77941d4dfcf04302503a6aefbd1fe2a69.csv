@@ -1,0 +1,37 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S16,Month,May 2026
+Approved in SafeOps360,2026-06-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,24519.0,
+Hours worked — other than permanent employees,2842.0,
+Hours worked — permanent workers,114761.0,
+Hours worked — other than permanent workers,76527.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,0.0,
+Safety-related incidents,2.0,INC-KTW-S16-2605-001 INC-KTW-S16-2605-002
+People trained on health and safety,83.0,
+Exposure hours (manhours),218649.0,
+Lost-time injuries,0.0,
+Recordable injuries,0.0,
+Fatalities,0.0,
+Near misses reported,10.0,INC-KTW-S16-2605-003 INC-KTW-S16-2605-004 INC-KTW-S16-2605-005 INC-KTW-S16-2605-006 INC-KTW-S16-2605-007 INC-KTW-S16-2605-008 INC-KTW-S16-2605-009 INC-KTW-S16-2605-010 INC-KTW-S16-2605-011 INC-KTW-S16-2605-012
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S16-2605-001,2026-05-13,FAC,WRK,OTHER,no,"Small cut, first aid given",1
+INC-KTW-S16-2605-002,2026-05-14,FAC,WRK,PERM,no,Splinter from a pallet,1
+INC-KTW-S16-2605-003,2026-05-07,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-KTW-S16-2605-004,2026-05-06,NEAR_MISS,WRK,OTHER,no,Forklift near-miss at a blind corner,1
+INC-KTW-S16-2605-005,2026-05-17,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S16-2605-006,2026-05-16,NEAR_MISS,WRK,OTHER,no,Steam hose found leaking,1
+INC-KTW-S16-2605-007,2026-05-26,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-KTW-S16-2605-008,2026-05-27,NEAR_MISS,EMP,PERM,no,Pallet nearly toppled in the stores,1
+INC-KTW-S16-2605-009,2026-05-28,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1
+INC-KTW-S16-2605-010,2026-05-11,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S16-2605-011,2026-05-22,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1
+INC-KTW-S16-2605-012,2026-05-21,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1

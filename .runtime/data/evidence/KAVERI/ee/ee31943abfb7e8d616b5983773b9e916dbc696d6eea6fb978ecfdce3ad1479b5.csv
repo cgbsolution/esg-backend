@@ -1,0 +1,33 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S13,Month,Jun 2026
+Approved in SafeOps360,2026-07-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,29640.0,
+Hours worked — other than permanent employees,3917.0,
+Hours worked — permanent workers,162274.0,
+Hours worked — other than permanent workers,105447.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,0.0,
+Safety-related incidents,2.0,INC-KTW-S13-2606-001 INC-KTW-S13-2606-002
+People trained on health and safety,150.0,
+Exposure hours (manhours),301278.0,
+Lost-time injuries,0.0,
+Recordable injuries,0.0,
+Fatalities,0.0,
+Near misses reported,6.0,INC-KTW-S13-2606-003 INC-KTW-S13-2606-004 INC-KTW-S13-2606-005 INC-KTW-S13-2606-006 INC-KTW-S13-2606-007 INC-KTW-S13-2606-008
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S13-2606-001,2026-06-25,FAC,EMP,PERM,no,"Small cut, first aid given",1
+INC-KTW-S13-2606-002,2026-06-19,FAC,WRK,PERM,no,"Headache in the heat, rested",1
+INC-KTW-S13-2606-003,2026-06-13,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S13-2606-004,2026-06-13,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S13-2606-005,2026-06-19,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1
+INC-KTW-S13-2606-006,2026-06-09,NEAR_MISS,WRK,OTHER,no,Steam hose found leaking,1
+INC-KTW-S13-2606-007,2026-06-08,NEAR_MISS,EMP,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S13-2606-008,2026-06-10,NEAR_MISS,EMP,PERM,no,Steam hose found leaking,1

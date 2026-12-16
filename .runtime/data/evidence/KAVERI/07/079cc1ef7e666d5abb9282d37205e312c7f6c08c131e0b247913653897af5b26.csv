@@ -1,0 +1,40 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S16,Month,Jun 2026
+Approved in SafeOps360,not yet
+
+Figure,Value,Incidents
+Hours worked — permanent employees,24535.0,
+Hours worked — other than permanent employees,2828.0,
+Hours worked — permanent workers,114053.0,
+Hours worked — other than permanent workers,76147.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,1.0,INC-KTW-S16-2606-001
+Recordable injuries — workers,0.0,
+Safety-related incidents,4.0,INC-KTW-S16-2606-001 INC-KTW-S16-2606-002 INC-KTW-S16-2606-003 INC-KTW-S16-2606-015
+People trained on health and safety,56.0,
+Exposure hours (manhours),217563.0,
+Lost-time injuries,0.0,
+Recordable injuries,1.0,INC-KTW-S16-2606-001
+Fatalities,0.0,
+Near misses reported,11.0,INC-KTW-S16-2606-004 INC-KTW-S16-2606-005 INC-KTW-S16-2606-006 INC-KTW-S16-2606-007 INC-KTW-S16-2606-008 INC-KTW-S16-2606-009 INC-KTW-S16-2606-010 INC-KTW-S16-2606-011 INC-KTW-S16-2606-012 INC-KTW-S16-2606-013 INC-KTW-S16-2606-014
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S16-2606-001,2026-06-22,MTC,EMP,PERM,no,Wrist strain at the folding table,1
+INC-KTW-S16-2606-002,2026-06-27,FAC,WRK,PERM,no,Minor scrape on a rack edge,1
+INC-KTW-S16-2606-003,2026-06-11,FAC,WRK,OTHER,no,"Small cut, first aid given",1
+INC-KTW-S16-2606-004,2026-06-01,NEAR_MISS,EMP,PERM,no,Steam hose found leaking,1
+INC-KTW-S16-2606-005,2026-06-13,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S16-2606-006,2026-06-11,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1
+INC-KTW-S16-2606-007,2026-06-09,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S16-2606-008,2026-06-03,NEAR_MISS,WRK,OTHER,no,Pallet nearly toppled in the stores,1
+INC-KTW-S16-2606-009,2026-06-19,NEAR_MISS,WRK,OTHER,no,Pallet nearly toppled in the stores,1
+INC-KTW-S16-2606-010,2026-06-12,NEAR_MISS,WRK,OTHER,no,Loose cable across the aisle,1
+INC-KTW-S16-2606-011,2026-06-15,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1
+INC-KTW-S16-2606-012,2026-06-06,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1
+INC-KTW-S16-2606-013,2026-06-28,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-KTW-S16-2606-014,2026-06-16,NEAR_MISS,EMP,OTHER,no,Steam hose found leaking,1
+INC-KTW-S16-2606-015,2026-06-12,PROPERTY,WRK,OTHER,no,Door frame struck by a forklift,1

@@ -1,0 +1,40 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S12,Month,Jun 2026
+Approved in SafeOps360,not yet
+
+Figure,Value,Incidents
+Hours worked — permanent employees,24064.0,
+Hours worked — other than permanent employees,2700.0,
+Hours worked — permanent workers,108259.0,
+Hours worked — other than permanent workers,72704.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,1.0,INC-KTW-S12-2606-001
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,3.0,INC-KTW-S12-2606-001 INC-KTW-S12-2606-002 INC-KTW-S12-2606-003
+Safety-related incidents,3.0,INC-KTW-S12-2606-001 INC-KTW-S12-2606-002 INC-KTW-S12-2606-003
+People trained on health and safety,113.0,
+Exposure hours (manhours),207727.0,
+Lost-time injuries,1.0,INC-KTW-S12-2606-001
+Recordable injuries,3.0,INC-KTW-S12-2606-001 INC-KTW-S12-2606-002 INC-KTW-S12-2606-003
+Fatalities,0.0,
+Near misses reported,12.0,INC-KTW-S12-2606-004 INC-KTW-S12-2606-005 INC-KTW-S12-2606-006 INC-KTW-S12-2606-007 INC-KTW-S12-2606-008 INC-KTW-S12-2606-009 INC-KTW-S12-2606-010 INC-KTW-S12-2606-011 INC-KTW-S12-2606-012 INC-KTW-S12-2606-013 INC-KTW-S12-2606-014 INC-KTW-S12-2606-015
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S12-2606-001,2026-06-05,LTI,WRK,PERM,no,Fall from step ladder in the stores,1
+INC-KTW-S12-2606-002,2026-06-20,MTC,WRK,OTHER,no,Needle prick on the line,1
+INC-KTW-S12-2606-003,2026-06-15,MTC,WRK,OTHER,no,Minor burn at the steam press,1
+INC-KTW-S12-2606-004,2026-06-12,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1
+INC-KTW-S12-2606-005,2026-06-19,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-KTW-S12-2606-006,2026-06-03,NEAR_MISS,WRK,OTHER,no,Forklift near-miss at a blind corner,1
+INC-KTW-S12-2606-007,2026-06-17,NEAR_MISS,WRK,OTHER,no,Forklift near-miss at a blind corner,1
+INC-KTW-S12-2606-008,2026-06-15,NEAR_MISS,WRK,OTHER,no,Pallet nearly toppled in the stores,1
+INC-KTW-S12-2606-009,2026-06-27,NEAR_MISS,WRK,OTHER,no,Forklift near-miss at a blind corner,1
+INC-KTW-S12-2606-010,2026-06-03,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-KTW-S12-2606-011,2026-06-27,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-KTW-S12-2606-012,2026-06-15,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S12-2606-013,2026-06-13,NEAR_MISS,WRK,PERM,no,Guard missing on an overlock machine,1
+INC-KTW-S12-2606-014,2026-06-17,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-KTW-S12-2606-015,2026-06-20,NEAR_MISS,EMP,PERM,no,Fire exit partly blocked by cartons,1

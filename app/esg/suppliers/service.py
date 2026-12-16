@@ -64,11 +64,28 @@ async def template_row(db: AsyncSession, partition: str, code: str, version: int
 async def definition(db: AsyncSession, partition: str, code: str, version: int) -> dict:
     row = await template_row(db, partition, code, version)
     if row is not None:
-        return row.definitionJson
+        return await _for_company(db, partition, row.definitionJson)
     built = T.BUILT_IN.get((code, version))
     if built is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Questionnaire {code} version {version} does not exist")
-    return built
+    return await _for_company(db, partition, built)
+
+
+# Chemicals and wastewater are asked of apparel suppliers only (WS4: ``ff_apparel``).
+APPAREL_QUESTIONS = frozenset({"HAS_ETP", "WASTEWATER_COMPLIANT", "MRSL_CONFORMANCE", "CHEM_INVENTORY"})
+
+
+async def _for_company(db: AsyncSession, partition: str, defn: dict) -> dict:
+    from ..flags import load_flags
+
+    if (await load_flags(db, partition)).get("ff_apparel"):
+        return defn
+    sections = []
+    for s in defn.get("sections") or []:
+        qs = [q for q in s.get("questions") or [] if q.get("code") not in APPAREL_QUESTIONS]
+        if qs:
+            sections.append({**s, "questions": qs})
+    return {**defn, "sections": sections}
 
 
 async def latest_published(db: AsyncSession, partition: str, code: str) -> EsgQuestionnaireTemplate | None:
@@ -430,23 +447,42 @@ async def _apply_supplier_total(db: AsyncSession, ctx: EsgCtx, q: M.SupplierQues
         return None
     share = rs.get("SHARE_OUTPUT_PCT")
     value = s12.numericValue * (share.numericValue / 100 if share and share.numericValue is not None else 1.0)
-    value = round(value, 3)
-    before = p.scope3EmissionsTco2e
-    if before == value:
-        return {"before": before, "after": value, "changed": False}
-    # The figures before and after the change are compared the way a factor change is: a year already
-    # closed gets a SCOPE3_DATA flag on each figure that moves, and waits for a restatement run.
+    verified = T.answered_yes(rs["S1S2_VERIFIED"].answer if rs.get("S1S2_VERIFIED") else None) is True
+    return await set_supplier_figure(db, ctx, p, round(value, 3), source="supplier_portal", verified=verified, ref=f"questionnaire:{q.id}",
+                                     cause_id=q.id, detail={"questionnaireId": q.id, "allocatedBy": "share of output"
+                                                            if share and share.numericValue is not None else "whole total"})
+
+
+SOURCE_LABEL = {"supplier_portal": "the supplier's questionnaire", "higg_import": "a Higg FEM import"}
+
+
+async def set_supplier_figure(db: AsyncSession, ctx: EsgCtx, p: M.ValueChainPartner, value: float, *, source: str, verified: bool,
+                              ref: str, cause_id: str, detail: dict) -> dict:
+    """Make ``value`` the partner's supplier-specific Scope 3 figure for its year, unless a verified figure
+    is already in use and this one is not: verified data ranks above self-assessed (WS4). The figures
+    before and after are compared the way a factor change is: a year already closed gets a SCOPE3_DATA
+    flag on each figure that moves, and waits for a restatement run."""
+    before = {"scope3EmissionsTco2e": p.scope3EmissionsTco2e, "scope3Source": p.scope3Source, "scope3Verified": bool(p.scope3Verified),
+              "scope3SourceRef": p.scope3SourceRef}
+    if p.scope3EmissionsTco2e is not None and p.scope3Verified and not verified and p.scope3SourceRef != ref:
+        return {"before": p.scope3EmissionsTco2e, "after": p.scope3EmissionsTco2e, "changed": False, "kept": True,
+                "message": f"A verified figure from {SOURCE_LABEL.get(p.scope3Source or '', 'another source')} is already in use; "
+                           "a self-assessed figure does not replace it."}
+    if (p.scope3EmissionsTco2e, p.scope3Source, bool(p.scope3Verified)) == (value, source, verified):
+        p.scope3SourceRef = ref
+        return {"before": value, "after": value, "changed": False}
     from ..calc import run_calculation
     from ..routers.scope3 import flag_around  # a service loads a router module only when it needs it
-    _, prior, _, _ = await run_calculation(db, q.partition, [p.fyLabel], ctx.user.id, persist=False)
-    p.scope3EmissionsTco2e = value
+    _, prior, _, _ = await run_calculation(db, p.partition, [p.fyLabel], ctx.user.id, persist=False)
+    p.scope3EmissionsTco2e, p.scope3Source, p.scope3Verified, p.scope3SourceRef = value, source, verified, ref
     await db.flush()
-    diff, flagged = await flag_around(db, ctx, [p.fyLabel], prior, "SCOPE3_DATA", q.id)
-    await audit(db, q.partition, ctx.user, "SUPPLIER_SCOPE3_SET", "ValueChainPartner", p.id,
-                {"questionnaireId": q.id, "fy": p.fyLabel, "allocatedBy": "share of output" if share and share.numericValue is not None else "whole total",
-                 "resultsChanged": len(diff), "flagged": flagged},
-                before={"scope3EmissionsTco2e": before}, after={"scope3EmissionsTco2e": value})
-    return {"before": before, "after": value, "changed": True, "resultsChanged": len(diff), "restatementNeeded": flagged > 0}
+    diff, flagged = await flag_around(db, ctx, [p.fyLabel], prior, "SCOPE3_DATA", cause_id)
+    after = {"scope3EmissionsTco2e": value, "scope3Source": source, "scope3Verified": verified, "scope3SourceRef": ref}
+    await audit(db, p.partition, ctx.user, "SUPPLIER_SCOPE3_SET", "ValueChainPartner", p.id,
+                {**detail, "fy": p.fyLabel, "source": source, "verified": verified, "resultsChanged": len(diff), "flagged": flagged},
+                before=before, after=after)
+    return {"before": before["scope3EmissionsTco2e"], "after": value, "changed": True, "verified": verified, "resultsChanged": len(diff),
+            "restatementNeeded": flagged > 0}
 
 
 def state_label(q: M.SupplierQuestionnaire) -> str:

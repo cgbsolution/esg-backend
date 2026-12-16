@@ -1,0 +1,529 @@
+Location Name,Reporting Period,Parameter,Value,UoM,Evidence File Name
+PAGE-S01,Apr-2022,Grid Electricity,334074.04,kWh,PAGE-S01_202204_grid.pdf
+PAGE-S01,Apr-2022,Diesel - DG,3324.42,Litre,PAGE-S01_202204_diesel.pdf
+PAGE-S01,Apr-2022,Water Withdrawal - Groundwater,1464.37,KL,PAGE-S01_202204_water.pdf
+PAGE-S01,Apr-2022,Fabric Waste,10.6,MT,PAGE-S01_202204_fabric.pdf
+PAGE-S01,May-2022,Grid Electricity,323969.24,kWh,PAGE-S01_202205_grid.pdf
+PAGE-S01,May-2022,Diesel - DG,3407.84,Litre,PAGE-S01_202205_diesel.pdf
+PAGE-S01,May-2022,Water Withdrawal - Groundwater,1445.27,KL,PAGE-S01_202205_water.pdf
+PAGE-S01,May-2022,Fabric Waste,10.64,MT,PAGE-S01_202205_fabric.pdf
+PAGE-S01,Jun-2022,Grid Electricity,330329.44,kWh,PAGE-S01_202206_grid.pdf
+PAGE-S01,Jun-2022,Diesel - DG,3603.58,Litre,PAGE-S01_202206_diesel.pdf
+PAGE-S01,Jun-2022,Water Withdrawal - Groundwater,1366.74,KL,PAGE-S01_202206_water.pdf
+PAGE-S01,Jun-2022,Fabric Waste,10.76,MT,PAGE-S01_202206_fabric.pdf
+PAGE-S01,Jul-2022,Grid Electricity,349766.64,kWh,PAGE-S01_202207_grid.pdf
+PAGE-S01,Jul-2022,Diesel - DG,3545.74,Litre,PAGE-S01_202207_diesel.pdf
+PAGE-S01,Jul-2022,Water Withdrawal - Groundwater,1464.66,KL,PAGE-S01_202207_water.pdf
+PAGE-S01,Jul-2022,Fabric Waste,9.67,MT,PAGE-S01_202207_fabric.pdf
+PAGE-S01,Aug-2022,Grid Electricity,326514.34,kWh,PAGE-S01_202208_grid.pdf
+PAGE-S01,Aug-2022,Diesel - DG,3649.91,Litre,PAGE-S01_202208_diesel.pdf
+PAGE-S01,Aug-2022,Water Withdrawal - Groundwater,1494.94,KL,PAGE-S01_202208_water.pdf
+PAGE-S01,Aug-2022,Fabric Waste,10.78,MT,PAGE-S01_202208_fabric.pdf
+PAGE-S01,Sep-2022,Grid Electricity,352611.33,kWh,PAGE-S01_202209_grid.pdf
+PAGE-S01,Sep-2022,Diesel - DG,3557.74,Litre,PAGE-S01_202209_diesel.pdf
+PAGE-S01,Sep-2022,Water Withdrawal - Groundwater,1368.38,KL,PAGE-S01_202209_water.pdf
+PAGE-S01,Sep-2022,Fabric Waste,10.25,MT,PAGE-S01_202209_fabric.pdf
+PAGE-S01,Oct-2022,Grid Electricity,330973.34,kWh,PAGE-S01_202210_grid.pdf
+PAGE-S01,Oct-2022,Diesel - DG,3306.65,Litre,PAGE-S01_202210_diesel.pdf
+PAGE-S01,Oct-2022,Water Withdrawal - Groundwater,1462.95,KL,PAGE-S01_202210_water.pdf
+PAGE-S01,Oct-2022,Fabric Waste,10.05,MT,PAGE-S01_202210_fabric.pdf
+PAGE-S01,Nov-2022,Grid Electricity,334934.54,kWh,PAGE-S01_202211_grid.pdf
+PAGE-S01,Nov-2022,Diesel - DG,3392.51,Litre,PAGE-S01_202211_diesel.pdf
+PAGE-S01,Nov-2022,Water Withdrawal - Groundwater,1409.32,KL,PAGE-S01_202211_water.pdf
+PAGE-S01,Nov-2022,Fabric Waste,9.89,MT,PAGE-S01_202211_fabric.pdf
+PAGE-S01,Dec-2022,Grid Electricity,322599.73,kWh,PAGE-S01_202212_grid.pdf
+PAGE-S01,Dec-2022,Diesel - DG,3543.32,Litre,PAGE-S01_202212_diesel.pdf
+PAGE-S01,Dec-2022,Water Withdrawal - Groundwater,1410.24,KL,PAGE-S01_202212_water.pdf
+PAGE-S01,Dec-2022,Fabric Waste,10.61,MT,PAGE-S01_202212_fabric.pdf
+PAGE-S01,Jan-2023,Grid Electricity,331556.34,kWh,PAGE-S01_202301_grid.pdf
+PAGE-S01,Jan-2023,Diesel - DG,3351.81,Litre,PAGE-S01_202301_diesel.pdf
+PAGE-S01,Jan-2023,Water Withdrawal - Groundwater,1393.23,KL,PAGE-S01_202301_water.pdf
+PAGE-S01,Jan-2023,Fabric Waste,10.74,MT,PAGE-S01_202301_fabric.pdf
+PAGE-S01,Feb-2023,Grid Electricity,364141.52,kWh,PAGE-S01_202302_grid.pdf
+PAGE-S01,Feb-2023,Diesel - DG,3357.67,Litre,PAGE-S01_202302_diesel.pdf
+PAGE-S01,Feb-2023,Water Withdrawal - Groundwater,1499.93,KL,PAGE-S01_202302_water.pdf
+PAGE-S01,Feb-2023,Fabric Waste,9.96,MT,PAGE-S01_202302_fabric.pdf
+PAGE-S01,Mar-2023,Grid Electricity,348815.93,kWh,PAGE-S01_202303_grid.pdf
+PAGE-S01,Mar-2023,Diesel - DG,3402.75,Litre,PAGE-S01_202303_diesel.pdf
+PAGE-S01,Mar-2023,Water Withdrawal - Groundwater,1425.92,KL,PAGE-S01_202303_water.pdf
+PAGE-S01,Mar-2023,Fabric Waste,10.19,MT,PAGE-S01_202303_fabric.pdf
+PAGE-S02,Apr-2022,Grid Electricity,363254.69,kWh,PAGE-S02_202204_grid.pdf
+PAGE-S02,Apr-2022,Diesel - DG,3475.64,Litre,PAGE-S02_202204_diesel.pdf
+PAGE-S02,Apr-2022,Water Withdrawal - Groundwater,1478.79,KL,PAGE-S02_202204_water.pdf
+PAGE-S02,Apr-2022,Fabric Waste,10.04,MT,PAGE-S02_202204_fabric.pdf
+PAGE-S02,May-2022,Grid Electricity,359285.1,kWh,PAGE-S02_202205_grid.pdf
+PAGE-S02,May-2022,Diesel - DG,3569.79,Litre,PAGE-S02_202205_diesel.pdf
+PAGE-S02,May-2022,Water Withdrawal - Groundwater,1495.53,KL,PAGE-S02_202205_water.pdf
+PAGE-S02,May-2022,Fabric Waste,10.99,MT,PAGE-S02_202205_fabric.pdf
+PAGE-S02,Jun-2022,Grid Electricity,372295.21,kWh,PAGE-S02_202206_grid.pdf
+PAGE-S02,Jun-2022,Diesel - DG,3769.34,Litre,PAGE-S02_202206_diesel.pdf
+PAGE-S02,Jun-2022,Water Withdrawal - Groundwater,1541.63,KL,PAGE-S02_202206_water.pdf
+PAGE-S02,Jun-2022,Fabric Waste,10.42,MT,PAGE-S02_202206_fabric.pdf
+PAGE-S02,Jul-2022,Grid Electricity,339968.68,kWh,PAGE-S02_202207_grid.pdf
+PAGE-S02,Jul-2022,Diesel - DG,3624.57,Litre,PAGE-S02_202207_diesel.pdf
+PAGE-S02,Jul-2022,Water Withdrawal - Groundwater,1405.51,KL,PAGE-S02_202207_water.pdf
+PAGE-S02,Jul-2022,Fabric Waste,10.52,MT,PAGE-S02_202207_fabric.pdf
+PAGE-S02,Aug-2022,Grid Electricity,353603.54,kWh,PAGE-S02_202208_grid.pdf
+PAGE-S02,Aug-2022,Diesel - DG,3705.66,Litre,PAGE-S02_202208_diesel.pdf
+PAGE-S02,Aug-2022,Water Withdrawal - Groundwater,1389.12,KL,PAGE-S02_202208_water.pdf
+PAGE-S02,Aug-2022,Fabric Waste,10.39,MT,PAGE-S02_202208_fabric.pdf
+PAGE-S02,Sep-2022,Grid Electricity,333807.28,kWh,PAGE-S02_202209_grid.pdf
+PAGE-S02,Sep-2022,Diesel - DG,3548.71,Litre,PAGE-S02_202209_diesel.pdf
+PAGE-S02,Sep-2022,Water Withdrawal - Groundwater,1390.53,KL,PAGE-S02_202209_water.pdf
+PAGE-S02,Sep-2022,Fabric Waste,10.29,MT,PAGE-S02_202209_fabric.pdf
+PAGE-S02,Oct-2022,Grid Electricity,356695.19,kWh,PAGE-S02_202210_grid.pdf
+PAGE-S02,Oct-2022,Diesel - DG,3486.66,Litre,PAGE-S02_202210_diesel.pdf
+PAGE-S02,Oct-2022,Water Withdrawal - Groundwater,1521.99,KL,PAGE-S02_202210_water.pdf
+PAGE-S02,Oct-2022,Fabric Waste,10.05,MT,PAGE-S02_202210_fabric.pdf
+PAGE-S02,Nov-2022,Grid Electricity,356010.96,kWh,PAGE-S02_202211_grid.pdf
+PAGE-S02,Nov-2022,Diesel - DG,3631.58,Litre,PAGE-S02_202211_diesel.pdf
+PAGE-S02,Nov-2022,Water Withdrawal - Groundwater,1431.2,KL,PAGE-S02_202211_water.pdf
+PAGE-S02,Nov-2022,Fabric Waste,10.81,MT,PAGE-S02_202211_fabric.pdf
+PAGE-S02,Dec-2022,Grid Electricity,356259.72,kWh,PAGE-S02_202212_grid.pdf
+PAGE-S02,Dec-2022,Diesel - DG,3462.67,Litre,PAGE-S02_202212_diesel.pdf
+PAGE-S02,Dec-2022,Water Withdrawal - Groundwater,1532.52,KL,PAGE-S02_202212_water.pdf
+PAGE-S02,Dec-2022,Fabric Waste,10.3,MT,PAGE-S02_202212_fabric.pdf
+PAGE-S02,Jan-2023,Grid Electricity,359952.48,kWh,PAGE-S02_202301_grid.pdf
+PAGE-S02,Jan-2023,Diesel - DG,3677.04,Litre,PAGE-S02_202301_diesel.pdf
+PAGE-S02,Jan-2023,Water Withdrawal - Groundwater,1390.52,KL,PAGE-S02_202301_water.pdf
+PAGE-S02,Jan-2023,Fabric Waste,10.7,MT,PAGE-S02_202301_fabric.pdf
+PAGE-S02,Feb-2023,Grid Electricity,335076.31,kWh,PAGE-S02_202302_grid.pdf
+PAGE-S02,Feb-2023,Diesel - DG,3498.02,Litre,PAGE-S02_202302_diesel.pdf
+PAGE-S02,Feb-2023,Water Withdrawal - Groundwater,1438.57,KL,PAGE-S02_202302_water.pdf
+PAGE-S02,Feb-2023,Fabric Waste,10.53,MT,PAGE-S02_202302_fabric.pdf
+PAGE-S02,Mar-2023,Grid Electricity,346911.1,kWh,PAGE-S02_202303_grid.pdf
+PAGE-S02,Mar-2023,Diesel - DG,3635.9,Litre,PAGE-S02_202303_diesel.pdf
+PAGE-S02,Mar-2023,Water Withdrawal - Groundwater,1457.48,KL,PAGE-S02_202303_water.pdf
+PAGE-S02,Mar-2023,Fabric Waste,10.23,MT,PAGE-S02_202303_fabric.pdf
+PAGE-S03,Apr-2022,Grid Electricity,320485.04,kWh,PAGE-S03_202204_grid.pdf
+PAGE-S03,Apr-2022,Diesel - DG,3323.04,Litre,PAGE-S03_202204_diesel.pdf
+PAGE-S03,Apr-2022,Water Withdrawal - Groundwater,1386.49,KL,PAGE-S03_202204_water.pdf
+PAGE-S03,Apr-2022,Fabric Waste,9.87,MT,PAGE-S03_202204_fabric.pdf
+PAGE-S03,May-2022,Grid Electricity,333498.65,kWh,PAGE-S03_202205_grid.pdf
+PAGE-S03,May-2022,Diesel - DG,3407.79,Litre,PAGE-S03_202205_diesel.pdf
+PAGE-S03,May-2022,Water Withdrawal - Groundwater,1432.5,KL,PAGE-S03_202205_water.pdf
+PAGE-S03,May-2022,Fabric Waste,10.08,MT,PAGE-S03_202205_fabric.pdf
+PAGE-S03,Jun-2022,Grid Electricity,328272.7,kWh,PAGE-S03_202206_grid.pdf
+PAGE-S03,Jun-2022,Diesel - DG,3066.72,Litre,PAGE-S03_202206_diesel.pdf
+PAGE-S03,Jun-2022,Water Withdrawal - Groundwater,1337.98,KL,PAGE-S03_202206_water.pdf
+PAGE-S03,Jun-2022,Fabric Waste,9.25,MT,PAGE-S03_202206_fabric.pdf
+PAGE-S03,Jul-2022,Grid Electricity,315297.63,kWh,PAGE-S03_202207_grid.pdf
+PAGE-S03,Jul-2022,Diesel - DG,3130.16,Litre,PAGE-S03_202207_diesel.pdf
+PAGE-S03,Jul-2022,Water Withdrawal - Groundwater,1264.01,KL,PAGE-S03_202207_water.pdf
+PAGE-S03,Jul-2022,Fabric Waste,9.77,MT,PAGE-S03_202207_fabric.pdf
+PAGE-S03,Aug-2022,Grid Electricity,342417.57,kWh,PAGE-S03_202208_grid.pdf
+PAGE-S03,Aug-2022,Diesel - DG,3240.45,Litre,PAGE-S03_202208_diesel.pdf
+PAGE-S03,Aug-2022,Water Withdrawal - Groundwater,1273.24,KL,PAGE-S03_202208_water.pdf
+PAGE-S03,Aug-2022,Fabric Waste,9.38,MT,PAGE-S03_202208_fabric.pdf
+PAGE-S03,Sep-2022,Grid Electricity,320596.61,kWh,PAGE-S03_202209_grid.pdf
+PAGE-S03,Sep-2022,Diesel - DG,3059.86,Litre,PAGE-S03_202209_diesel.pdf
+PAGE-S03,Sep-2022,Water Withdrawal - Groundwater,1382.95,KL,PAGE-S03_202209_water.pdf
+PAGE-S03,Sep-2022,Fabric Waste,9.49,MT,PAGE-S03_202209_fabric.pdf
+PAGE-S03,Oct-2022,Grid Electricity,301721.38,kWh,PAGE-S03_202210_grid.pdf
+PAGE-S03,Oct-2022,Diesel - DG,3099.9,Litre,PAGE-S03_202210_diesel.pdf
+PAGE-S03,Oct-2022,Water Withdrawal - Groundwater,1346.12,KL,PAGE-S03_202210_water.pdf
+PAGE-S03,Oct-2022,Fabric Waste,9.64,MT,PAGE-S03_202210_fabric.pdf
+PAGE-S03,Nov-2022,Grid Electricity,309474.19,kWh,PAGE-S03_202211_grid.pdf
+PAGE-S03,Nov-2022,Diesel - DG,3414.34,Litre,PAGE-S03_202211_diesel.pdf
+PAGE-S03,Nov-2022,Water Withdrawal - Groundwater,1361.37,KL,PAGE-S03_202211_water.pdf
+PAGE-S03,Nov-2022,Fabric Waste,9.69,MT,PAGE-S03_202211_fabric.pdf
+PAGE-S03,Dec-2022,Grid Electricity,332650.36,kWh,PAGE-S03_202212_grid.pdf
+PAGE-S03,Dec-2022,Diesel - DG,3285.96,Litre,PAGE-S03_202212_diesel.pdf
+PAGE-S03,Dec-2022,Water Withdrawal - Groundwater,1311.6,KL,PAGE-S03_202212_water.pdf
+PAGE-S03,Dec-2022,Fabric Waste,9.16,MT,PAGE-S03_202212_fabric.pdf
+PAGE-S03,Jan-2023,Grid Electricity,314596.99,kWh,PAGE-S03_202301_grid.pdf
+PAGE-S03,Jan-2023,Diesel - DG,3344.41,Litre,PAGE-S03_202301_diesel.pdf
+PAGE-S03,Jan-2023,Water Withdrawal - Groundwater,1311.89,KL,PAGE-S03_202301_water.pdf
+PAGE-S03,Jan-2023,Fabric Waste,10.24,MT,PAGE-S03_202301_fabric.pdf
+PAGE-S03,Feb-2023,Grid Electricity,324803.48,kWh,PAGE-S03_202302_grid.pdf
+PAGE-S03,Feb-2023,Diesel - DG,3268.84,Litre,PAGE-S03_202302_diesel.pdf
+PAGE-S03,Feb-2023,Water Withdrawal - Groundwater,1399.24,KL,PAGE-S03_202302_water.pdf
+PAGE-S03,Feb-2023,Fabric Waste,9.86,MT,PAGE-S03_202302_fabric.pdf
+PAGE-S03,Mar-2023,Grid Electricity,322381.08,kWh,PAGE-S03_202303_grid.pdf
+PAGE-S03,Mar-2023,Diesel - DG,3115.29,Litre,PAGE-S03_202303_diesel.pdf
+PAGE-S03,Mar-2023,Water Withdrawal - Groundwater,1365.06,KL,PAGE-S03_202303_water.pdf
+PAGE-S03,Mar-2023,Fabric Waste,9.13,MT,PAGE-S03_202303_fabric.pdf
+PAGE-S04,Apr-2022,Grid Electricity,304191.99,kWh,PAGE-S04_202204_grid.pdf
+PAGE-S04,Apr-2022,Diesel - DG,2792.75,Litre,PAGE-S04_202204_diesel.pdf
+PAGE-S04,Apr-2022,Water Withdrawal - Groundwater,1301.54,KL,PAGE-S04_202204_water.pdf
+PAGE-S04,Apr-2022,Fabric Waste,8.38,MT,PAGE-S04_202204_fabric.pdf
+PAGE-S04,May-2022,Grid Electricity,290458.76,kWh,PAGE-S04_202205_grid.pdf
+PAGE-S04,May-2022,Diesel - DG,3028.12,Litre,PAGE-S04_202205_diesel.pdf
+PAGE-S04,May-2022,Water Withdrawal - Groundwater,1145.74,KL,PAGE-S04_202205_water.pdf
+PAGE-S04,May-2022,Fabric Waste,9.01,MT,PAGE-S04_202205_fabric.pdf
+PAGE-S04,Jun-2022,Grid Electricity,299062.38,kWh,PAGE-S04_202206_grid.pdf
+PAGE-S04,Jun-2022,Diesel - DG,2791.23,Litre,PAGE-S04_202206_diesel.pdf
+PAGE-S04,Jun-2022,Water Withdrawal - Groundwater,1207.76,KL,PAGE-S04_202206_water.pdf
+PAGE-S04,Jun-2022,Fabric Waste,8.98,MT,PAGE-S04_202206_fabric.pdf
+PAGE-S04,Jul-2022,Grid Electricity,274900.04,kWh,PAGE-S04_202207_grid.pdf
+PAGE-S04,Jul-2022,Diesel - DG,2829.07,Litre,PAGE-S04_202207_diesel.pdf
+PAGE-S04,Jul-2022,Water Withdrawal - Groundwater,1156.23,KL,PAGE-S04_202207_water.pdf
+PAGE-S04,Jul-2022,Fabric Waste,9.29,MT,PAGE-S04_202207_fabric.pdf
+PAGE-S04,Aug-2022,Grid Electricity,312044.08,kWh,PAGE-S04_202208_grid.pdf
+PAGE-S04,Aug-2022,Diesel - DG,2953.21,Litre,PAGE-S04_202208_diesel.pdf
+PAGE-S04,Aug-2022,Water Withdrawal - Groundwater,1221.44,KL,PAGE-S04_202208_water.pdf
+PAGE-S04,Aug-2022,Fabric Waste,8.3,MT,PAGE-S04_202208_fabric.pdf
+PAGE-S04,Sep-2022,Grid Electricity,278206.81,kWh,PAGE-S04_202209_grid.pdf
+PAGE-S04,Sep-2022,Diesel - DG,3016.06,Litre,PAGE-S04_202209_diesel.pdf
+PAGE-S04,Sep-2022,Water Withdrawal - Groundwater,1156.4,KL,PAGE-S04_202209_water.pdf
+PAGE-S04,Sep-2022,Fabric Waste,9.33,MT,PAGE-S04_202209_fabric.pdf
+PAGE-S04,Oct-2022,Grid Electricity,290355.01,kWh,PAGE-S04_202210_grid.pdf
+PAGE-S04,Oct-2022,Diesel - DG,2801.24,Litre,PAGE-S04_202210_diesel.pdf
+PAGE-S04,Oct-2022,Water Withdrawal - Groundwater,1233.51,KL,PAGE-S04_202210_water.pdf
+PAGE-S04,Oct-2022,Fabric Waste,8.37,MT,PAGE-S04_202210_fabric.pdf
+PAGE-S04,Nov-2022,Grid Electricity,298566.68,kWh,PAGE-S04_202211_grid.pdf
+PAGE-S04,Nov-2022,Diesel - DG,2951.68,Litre,PAGE-S04_202211_diesel.pdf
+PAGE-S04,Nov-2022,Water Withdrawal - Groundwater,1251.98,KL,PAGE-S04_202211_water.pdf
+PAGE-S04,Nov-2022,Fabric Waste,8.34,MT,PAGE-S04_202211_fabric.pdf
+PAGE-S04,Dec-2022,Grid Electricity,288208.67,kWh,PAGE-S04_202212_grid.pdf
+PAGE-S04,Dec-2022,Diesel - DG,2882.03,Litre,PAGE-S04_202212_diesel.pdf
+PAGE-S04,Dec-2022,Water Withdrawal - Groundwater,1276.27,KL,PAGE-S04_202212_water.pdf
+PAGE-S04,Dec-2022,Fabric Waste,8.79,MT,PAGE-S04_202212_fabric.pdf
+PAGE-S04,Jan-2023,Grid Electricity,312049.79,kWh,PAGE-S04_202301_grid.pdf
+PAGE-S04,Jan-2023,Diesel - DG,2787.08,Litre,PAGE-S04_202301_diesel.pdf
+PAGE-S04,Jan-2023,Water Withdrawal - Groundwater,1218.56,KL,PAGE-S04_202301_water.pdf
+PAGE-S04,Jan-2023,Fabric Waste,8.8,MT,PAGE-S04_202301_fabric.pdf
+PAGE-S04,Feb-2023,Grid Electricity,282126.45,kWh,PAGE-S04_202302_grid.pdf
+PAGE-S04,Feb-2023,Diesel - DG,2907.89,Litre,PAGE-S04_202302_diesel.pdf
+PAGE-S04,Feb-2023,Water Withdrawal - Groundwater,1242.15,KL,PAGE-S04_202302_water.pdf
+PAGE-S04,Feb-2023,Fabric Waste,8.35,MT,PAGE-S04_202302_fabric.pdf
+PAGE-S04,Mar-2023,Grid Electricity,281417.46,kWh,PAGE-S04_202303_grid.pdf
+PAGE-S04,Mar-2023,Diesel - DG,3062.91,Litre,PAGE-S04_202303_diesel.pdf
+PAGE-S04,Mar-2023,Water Withdrawal - Groundwater,1254.5,KL,PAGE-S04_202303_water.pdf
+PAGE-S04,Mar-2023,Fabric Waste,8.28,MT,PAGE-S04_202303_fabric.pdf
+PAGE-S05,Apr-2022,Grid Electricity,420494.12,kWh,PAGE-S05_202204_grid.pdf
+PAGE-S05,Apr-2022,Diesel - DG,3946.71,Litre,PAGE-S05_202204_diesel.pdf
+PAGE-S05,Apr-2022,Water Withdrawal - Groundwater,1670.32,KL,PAGE-S05_202204_water.pdf
+PAGE-S05,Apr-2022,Fabric Waste,12.92,MT,PAGE-S05_202204_fabric.pdf
+PAGE-S05,May-2022,Grid Electricity,427869.12,kWh,PAGE-S05_202205_grid.pdf
+PAGE-S05,May-2022,Diesel - DG,4215.01,Litre,PAGE-S05_202205_diesel.pdf
+PAGE-S05,May-2022,Water Withdrawal - Groundwater,1627.65,KL,PAGE-S05_202205_water.pdf
+PAGE-S05,May-2022,Fabric Waste,12.91,MT,PAGE-S05_202205_fabric.pdf
+PAGE-S05,Jun-2022,Grid Electricity,404819.87,kWh,PAGE-S05_202206_grid.pdf
+PAGE-S05,Jun-2022,Diesel - DG,4340.19,Litre,PAGE-S05_202206_diesel.pdf
+PAGE-S05,Jun-2022,Water Withdrawal - Groundwater,1739.17,KL,PAGE-S05_202206_water.pdf
+PAGE-S05,Jun-2022,Fabric Waste,12.45,MT,PAGE-S05_202206_fabric.pdf
+PAGE-S05,Jul-2022,Grid Electricity,401593.11,kWh,PAGE-S05_202207_grid.pdf
+PAGE-S05,Jul-2022,Diesel - DG,3979.1,Litre,PAGE-S05_202207_diesel.pdf
+PAGE-S05,Jul-2022,Water Withdrawal - Groundwater,1708.63,KL,PAGE-S05_202207_water.pdf
+PAGE-S05,Jul-2022,Fabric Waste,12.43,MT,PAGE-S05_202207_fabric.pdf
+PAGE-S05,Aug-2022,Grid Electricity,412145.85,kWh,PAGE-S05_202208_grid.pdf
+PAGE-S05,Aug-2022,Diesel - DG,4096.34,Litre,PAGE-S05_202208_diesel.pdf
+PAGE-S05,Aug-2022,Water Withdrawal - Groundwater,1618.74,KL,PAGE-S05_202208_water.pdf
+PAGE-S05,Aug-2022,Fabric Waste,11.6,MT,PAGE-S05_202208_fabric.pdf
+PAGE-S05,Sep-2022,Grid Electricity,414431.19,kWh,PAGE-S05_202209_grid.pdf
+PAGE-S05,Sep-2022,Diesel - DG,3900.57,Litre,PAGE-S05_202209_diesel.pdf
+PAGE-S05,Sep-2022,Water Withdrawal - Groundwater,1619.93,KL,PAGE-S05_202209_water.pdf
+PAGE-S05,Sep-2022,Fabric Waste,12.54,MT,PAGE-S05_202209_fabric.pdf
+PAGE-S05,Oct-2022,Grid Electricity,394031.08,kWh,PAGE-S05_202210_grid.pdf
+PAGE-S05,Oct-2022,Diesel - DG,4065.24,Litre,PAGE-S05_202210_diesel.pdf
+PAGE-S05,Oct-2022,Water Withdrawal - Groundwater,1648.55,KL,PAGE-S05_202210_water.pdf
+PAGE-S05,Oct-2022,Fabric Waste,12.77,MT,PAGE-S05_202210_fabric.pdf
+PAGE-S05,Nov-2022,Grid Electricity,398682.54,kWh,PAGE-S05_202211_grid.pdf
+PAGE-S05,Nov-2022,Diesel - DG,4037.85,Litre,PAGE-S05_202211_diesel.pdf
+PAGE-S05,Nov-2022,Water Withdrawal - Groundwater,1800.05,KL,PAGE-S05_202211_water.pdf
+PAGE-S05,Nov-2022,Fabric Waste,12.5,MT,PAGE-S05_202211_fabric.pdf
+PAGE-S05,Dec-2022,Grid Electricity,400999.99,kWh,PAGE-S05_202212_grid.pdf
+PAGE-S05,Dec-2022,Diesel - DG,3880.26,Litre,PAGE-S05_202212_diesel.pdf
+PAGE-S05,Dec-2022,Water Withdrawal - Groundwater,1714.59,KL,PAGE-S05_202212_water.pdf
+PAGE-S05,Dec-2022,Fabric Waste,11.7,MT,PAGE-S05_202212_fabric.pdf
+PAGE-S05,Jan-2023,Grid Electricity,397836.66,kWh,PAGE-S05_202301_grid.pdf
+PAGE-S05,Jan-2023,Diesel - DG,3817.85,Litre,PAGE-S05_202301_diesel.pdf
+PAGE-S05,Jan-2023,Water Withdrawal - Groundwater,1807.81,KL,PAGE-S05_202301_water.pdf
+PAGE-S05,Jan-2023,Fabric Waste,12.13,MT,PAGE-S05_202301_fabric.pdf
+PAGE-S05,Feb-2023,Grid Electricity,396392.08,kWh,PAGE-S05_202302_grid.pdf
+PAGE-S05,Feb-2023,Diesel - DG,4061.1,Litre,PAGE-S05_202302_diesel.pdf
+PAGE-S05,Feb-2023,Water Withdrawal - Groundwater,1647.82,KL,PAGE-S05_202302_water.pdf
+PAGE-S05,Feb-2023,Fabric Waste,12.39,MT,PAGE-S05_202302_fabric.pdf
+PAGE-S05,Mar-2023,Grid Electricity,391366.38,kWh,PAGE-S05_202303_grid.pdf
+PAGE-S05,Mar-2023,Diesel - DG,4334.51,Litre,PAGE-S05_202303_diesel.pdf
+PAGE-S05,Mar-2023,Water Withdrawal - Groundwater,1588.21,KL,PAGE-S05_202303_water.pdf
+PAGE-S05,Mar-2023,Fabric Waste,11.78,MT,PAGE-S05_202303_fabric.pdf
+PAGE-S06,Apr-2022,Grid Electricity,293687.2,kWh,PAGE-S06_202204_grid.pdf
+PAGE-S06,Apr-2022,Diesel - DG,3163.73,Litre,PAGE-S06_202204_diesel.pdf
+PAGE-S06,Apr-2022,Water Withdrawal - Groundwater,1307.67,KL,PAGE-S06_202204_water.pdf
+PAGE-S06,Apr-2022,Fabric Waste,8.68,MT,PAGE-S06_202204_fabric.pdf
+PAGE-S06,May-2022,Grid Electricity,299021.56,kWh,PAGE-S06_202205_grid.pdf
+PAGE-S06,May-2022,Diesel - DG,3201.42,Litre,PAGE-S06_202205_diesel.pdf
+PAGE-S06,May-2022,Water Withdrawal - Groundwater,1358.4,KL,PAGE-S06_202205_water.pdf
+PAGE-S06,May-2022,Fabric Waste,8.61,MT,PAGE-S06_202205_fabric.pdf
+PAGE-S06,Jun-2022,Grid Electricity,297535.66,kWh,PAGE-S06_202206_grid.pdf
+PAGE-S06,Jun-2022,Diesel - DG,3191.26,Litre,PAGE-S06_202206_diesel.pdf
+PAGE-S06,Jun-2022,Water Withdrawal - Groundwater,1196.11,KL,PAGE-S06_202206_water.pdf
+PAGE-S06,Jun-2022,Fabric Waste,9.17,MT,PAGE-S06_202206_fabric.pdf
+PAGE-S06,Jul-2022,Grid Electricity,313142.27,kWh,PAGE-S06_202207_grid.pdf
+PAGE-S06,Jul-2022,Diesel - DG,3177.01,Litre,PAGE-S06_202207_diesel.pdf
+PAGE-S06,Jul-2022,Water Withdrawal - Groundwater,1259.27,KL,PAGE-S06_202207_water.pdf
+PAGE-S06,Jul-2022,Fabric Waste,9.35,MT,PAGE-S06_202207_fabric.pdf
+PAGE-S06,Aug-2022,Grid Electricity,294931.54,kWh,PAGE-S06_202208_grid.pdf
+PAGE-S06,Aug-2022,Diesel - DG,3049.47,Litre,PAGE-S06_202208_diesel.pdf
+PAGE-S06,Aug-2022,Water Withdrawal - Groundwater,1342.04,KL,PAGE-S06_202208_water.pdf
+PAGE-S06,Aug-2022,Fabric Waste,8.98,MT,PAGE-S06_202208_fabric.pdf
+PAGE-S06,Sep-2022,Grid Electricity,317313.86,kWh,PAGE-S06_202209_grid.pdf
+PAGE-S06,Sep-2022,Diesel - DG,2977.9,Litre,PAGE-S06_202209_diesel.pdf
+PAGE-S06,Sep-2022,Water Withdrawal - Groundwater,1253.81,KL,PAGE-S06_202209_water.pdf
+PAGE-S06,Sep-2022,Fabric Waste,9.45,MT,PAGE-S06_202209_fabric.pdf
+PAGE-S06,Oct-2022,Grid Electricity,315802.85,kWh,PAGE-S06_202210_grid.pdf
+PAGE-S06,Oct-2022,Diesel - DG,3050.83,Litre,PAGE-S06_202210_diesel.pdf
+PAGE-S06,Oct-2022,Water Withdrawal - Groundwater,1193.18,KL,PAGE-S06_202210_water.pdf
+PAGE-S06,Oct-2022,Fabric Waste,9.43,MT,PAGE-S06_202210_fabric.pdf
+PAGE-S06,Nov-2022,Grid Electricity,321241.7,kWh,PAGE-S06_202211_grid.pdf
+PAGE-S06,Nov-2022,Diesel - DG,3115.57,Litre,PAGE-S06_202211_diesel.pdf
+PAGE-S06,Nov-2022,Water Withdrawal - Groundwater,1263.79,KL,PAGE-S06_202211_water.pdf
+PAGE-S06,Nov-2022,Fabric Waste,9.46,MT,PAGE-S06_202211_fabric.pdf
+PAGE-S06,Dec-2022,Grid Electricity,299504.35,kWh,PAGE-S06_202212_grid.pdf
+PAGE-S06,Dec-2022,Diesel - DG,3217.49,Litre,PAGE-S06_202212_diesel.pdf
+PAGE-S06,Dec-2022,Water Withdrawal - Groundwater,1199.81,KL,PAGE-S06_202212_water.pdf
+PAGE-S06,Dec-2022,Fabric Waste,9.04,MT,PAGE-S06_202212_fabric.pdf
+PAGE-S06,Jan-2023,Grid Electricity,315255.01,kWh,PAGE-S06_202301_grid.pdf
+PAGE-S06,Jan-2023,Diesel - DG,2888.24,Litre,PAGE-S06_202301_diesel.pdf
+PAGE-S06,Jan-2023,Water Withdrawal - Groundwater,1203.29,KL,PAGE-S06_202301_water.pdf
+PAGE-S06,Jan-2023,Fabric Waste,9.72,MT,PAGE-S06_202301_fabric.pdf
+PAGE-S06,Feb-2023,Grid Electricity,315480.54,kWh,PAGE-S06_202302_grid.pdf
+PAGE-S06,Feb-2023,Diesel - DG,2936.68,Litre,PAGE-S06_202302_diesel.pdf
+PAGE-S06,Feb-2023,Water Withdrawal - Groundwater,1297.02,KL,PAGE-S06_202302_water.pdf
+PAGE-S06,Feb-2023,Fabric Waste,9.04,MT,PAGE-S06_202302_fabric.pdf
+PAGE-S06,Mar-2023,Grid Electricity,303558.68,kWh,PAGE-S06_202303_grid.pdf
+PAGE-S06,Mar-2023,Diesel - DG,3112.02,Litre,PAGE-S06_202303_diesel.pdf
+PAGE-S06,Mar-2023,Water Withdrawal - Groundwater,1333.88,KL,PAGE-S06_202303_water.pdf
+PAGE-S06,Mar-2023,Fabric Waste,9.56,MT,PAGE-S06_202303_fabric.pdf
+PAGE-S07,Apr-2022,Grid Electricity,358352.23,kWh,PAGE-S07_202204_grid.pdf
+PAGE-S07,Apr-2022,Diesel - DG,3602.06,Litre,PAGE-S07_202204_diesel.pdf
+PAGE-S07,Apr-2022,Water Withdrawal - Groundwater,1619.72,KL,PAGE-S07_202204_water.pdf
+PAGE-S07,Apr-2022,Fabric Waste,10.38,MT,PAGE-S07_202204_fabric.pdf
+PAGE-S07,May-2022,Grid Electricity,385669.23,kWh,PAGE-S07_202205_grid.pdf
+PAGE-S07,May-2022,Diesel - DG,3727.89,Litre,PAGE-S07_202205_diesel.pdf
+PAGE-S07,May-2022,Water Withdrawal - Groundwater,1604.15,KL,PAGE-S07_202205_water.pdf
+PAGE-S07,May-2022,Fabric Waste,11.42,MT,PAGE-S07_202205_fabric.pdf
+PAGE-S07,Jun-2022,Grid Electricity,350124.99,kWh,PAGE-S07_202206_grid.pdf
+PAGE-S07,Jun-2022,Diesel - DG,3496.09,Litre,PAGE-S07_202206_diesel.pdf
+PAGE-S07,Jun-2022,Water Withdrawal - Groundwater,1578.94,KL,PAGE-S07_202206_water.pdf
+PAGE-S07,Jun-2022,Fabric Waste,10.98,MT,PAGE-S07_202206_fabric.pdf
+PAGE-S07,Jul-2022,Grid Electricity,367467.1,kWh,PAGE-S07_202207_grid.pdf
+PAGE-S07,Jul-2022,Diesel - DG,3466.58,Litre,PAGE-S07_202207_diesel.pdf
+PAGE-S07,Jul-2022,Water Withdrawal - Groundwater,1509.47,KL,PAGE-S07_202207_water.pdf
+PAGE-S07,Jul-2022,Fabric Waste,11.21,MT,PAGE-S07_202207_fabric.pdf
+PAGE-S07,Aug-2022,Grid Electricity,364280.74,kWh,PAGE-S07_202208_grid.pdf
+PAGE-S07,Aug-2022,Diesel - DG,3783.74,Litre,PAGE-S07_202208_diesel.pdf
+PAGE-S07,Aug-2022,Water Withdrawal - Groundwater,1613.01,KL,PAGE-S07_202208_water.pdf
+PAGE-S07,Aug-2022,Fabric Waste,11.28,MT,PAGE-S07_202208_fabric.pdf
+PAGE-S07,Sep-2022,Grid Electricity,359936.44,kWh,PAGE-S07_202209_grid.pdf
+PAGE-S07,Sep-2022,Diesel - DG,3489.39,Litre,PAGE-S07_202209_diesel.pdf
+PAGE-S07,Sep-2022,Water Withdrawal - Groundwater,1511.02,KL,PAGE-S07_202209_water.pdf
+PAGE-S07,Sep-2022,Fabric Waste,11.36,MT,PAGE-S07_202209_fabric.pdf
+PAGE-S07,Oct-2022,Grid Electricity,343273.6,kWh,PAGE-S07_202210_grid.pdf
+PAGE-S07,Oct-2022,Diesel - DG,3629.67,Litre,PAGE-S07_202210_diesel.pdf
+PAGE-S07,Oct-2022,Water Withdrawal - Groundwater,1577.32,KL,PAGE-S07_202210_water.pdf
+PAGE-S07,Oct-2022,Fabric Waste,10.99,MT,PAGE-S07_202210_fabric.pdf
+PAGE-S07,Nov-2022,Grid Electricity,356239.1,kWh,PAGE-S07_202211_grid.pdf
+PAGE-S07,Nov-2022,Diesel - DG,3623.11,Litre,PAGE-S07_202211_diesel.pdf
+PAGE-S07,Nov-2022,Water Withdrawal - Groundwater,1604.42,KL,PAGE-S07_202211_water.pdf
+PAGE-S07,Nov-2022,Fabric Waste,10.66,MT,PAGE-S07_202211_fabric.pdf
+PAGE-S07,Dec-2022,Grid Electricity,363019.32,kWh,PAGE-S07_202212_grid.pdf
+PAGE-S07,Dec-2022,Diesel - DG,3618.87,Litre,PAGE-S07_202212_diesel.pdf
+PAGE-S07,Dec-2022,Water Withdrawal - Groundwater,1598.18,KL,PAGE-S07_202212_water.pdf
+PAGE-S07,Dec-2022,Fabric Waste,11.3,MT,PAGE-S07_202212_fabric.pdf
+PAGE-S07,Jan-2023,Grid Electricity,378073.27,kWh,PAGE-S07_202301_grid.pdf
+PAGE-S07,Jan-2023,Diesel - DG,3676.28,Litre,PAGE-S07_202301_diesel.pdf
+PAGE-S07,Jan-2023,Water Withdrawal - Groundwater,1599.71,KL,PAGE-S07_202301_water.pdf
+PAGE-S07,Jan-2023,Fabric Waste,11.04,MT,PAGE-S07_202301_fabric.pdf
+PAGE-S07,Feb-2023,Grid Electricity,365157.74,kWh,PAGE-S07_202302_grid.pdf
+PAGE-S07,Feb-2023,Diesel - DG,3785.2,Litre,PAGE-S07_202302_diesel.pdf
+PAGE-S07,Feb-2023,Water Withdrawal - Groundwater,1578.83,KL,PAGE-S07_202302_water.pdf
+PAGE-S07,Feb-2023,Fabric Waste,10.98,MT,PAGE-S07_202302_fabric.pdf
+PAGE-S07,Mar-2023,Grid Electricity,352866.67,kWh,PAGE-S07_202303_grid.pdf
+PAGE-S07,Mar-2023,Diesel - DG,3793.26,Litre,PAGE-S07_202303_diesel.pdf
+PAGE-S07,Mar-2023,Water Withdrawal - Groundwater,1625.52,KL,PAGE-S07_202303_water.pdf
+PAGE-S07,Mar-2023,Fabric Waste,10.35,MT,PAGE-S07_202303_fabric.pdf
+PAGE-S08,Apr-2022,Grid Electricity,321318.52,kWh,PAGE-S08_202204_grid.pdf
+PAGE-S08,Apr-2022,Diesel - DG,3300.67,Litre,PAGE-S08_202204_diesel.pdf
+PAGE-S08,Apr-2022,Water Withdrawal - Groundwater,1341.59,KL,PAGE-S08_202204_water.pdf
+PAGE-S08,Apr-2022,Fabric Waste,10.66,MT,PAGE-S08_202204_fabric.pdf
+PAGE-S08,May-2022,Grid Electricity,332413.99,kWh,PAGE-S08_202205_grid.pdf
+PAGE-S08,May-2022,Diesel - DG,3127.19,Litre,PAGE-S08_202205_diesel.pdf
+PAGE-S08,May-2022,Water Withdrawal - Groundwater,1308.25,KL,PAGE-S08_202205_water.pdf
+PAGE-S08,May-2022,Fabric Waste,10.5,MT,PAGE-S08_202205_fabric.pdf
+PAGE-S08,Jun-2022,Grid Electricity,323814.33,kWh,PAGE-S08_202206_grid.pdf
+PAGE-S08,Jun-2022,Diesel - DG,3347.24,Litre,PAGE-S08_202206_diesel.pdf
+PAGE-S08,Jun-2022,Water Withdrawal - Groundwater,1422.96,KL,PAGE-S08_202206_water.pdf
+PAGE-S08,Jun-2022,Fabric Waste,10.19,MT,PAGE-S08_202206_fabric.pdf
+PAGE-S08,Jul-2022,Grid Electricity,342769.31,kWh,PAGE-S08_202207_grid.pdf
+PAGE-S08,Jul-2022,Diesel - DG,3530.72,Litre,PAGE-S08_202207_diesel.pdf
+PAGE-S08,Jul-2022,Water Withdrawal - Groundwater,1428.36,KL,PAGE-S08_202207_water.pdf
+PAGE-S08,Jul-2022,Fabric Waste,9.37,MT,PAGE-S08_202207_fabric.pdf
+PAGE-S08,Aug-2022,Grid Electricity,352273.95,kWh,PAGE-S08_202208_grid.pdf
+PAGE-S08,Aug-2022,Diesel - DG,3199.26,Litre,PAGE-S08_202208_diesel.pdf
+PAGE-S08,Aug-2022,Water Withdrawal - Groundwater,1339.68,KL,PAGE-S08_202208_water.pdf
+PAGE-S08,Aug-2022,Fabric Waste,10.07,MT,PAGE-S08_202208_fabric.pdf
+PAGE-S08,Sep-2022,Grid Electricity,353912.15,kWh,PAGE-S08_202209_grid.pdf
+PAGE-S08,Sep-2022,Diesel - DG,3326.55,Litre,PAGE-S08_202209_diesel.pdf
+PAGE-S08,Sep-2022,Water Withdrawal - Groundwater,1392.04,KL,PAGE-S08_202209_water.pdf
+PAGE-S08,Sep-2022,Fabric Waste,10.34,MT,PAGE-S08_202209_fabric.pdf
+PAGE-S08,Oct-2022,Grid Electricity,316446.04,kWh,PAGE-S08_202210_grid.pdf
+PAGE-S08,Oct-2022,Diesel - DG,3459.19,Litre,PAGE-S08_202210_diesel.pdf
+PAGE-S08,Oct-2022,Water Withdrawal - Groundwater,1392.32,KL,PAGE-S08_202210_water.pdf
+PAGE-S08,Oct-2022,Fabric Waste,10.45,MT,PAGE-S08_202210_fabric.pdf
+PAGE-S08,Nov-2022,Grid Electricity,338769.81,kWh,PAGE-S08_202211_grid.pdf
+PAGE-S08,Nov-2022,Diesel - DG,3537.11,Litre,PAGE-S08_202211_diesel.pdf
+PAGE-S08,Nov-2022,Water Withdrawal - Groundwater,1311.84,KL,PAGE-S08_202211_water.pdf
+PAGE-S08,Nov-2022,Fabric Waste,10.17,MT,PAGE-S08_202211_fabric.pdf
+PAGE-S08,Dec-2022,Grid Electricity,325904.51,kWh,PAGE-S08_202212_grid.pdf
+PAGE-S08,Dec-2022,Diesel - DG,3263.09,Litre,PAGE-S08_202212_diesel.pdf
+PAGE-S08,Dec-2022,Water Withdrawal - Groundwater,1429.02,KL,PAGE-S08_202212_water.pdf
+PAGE-S08,Dec-2022,Fabric Waste,10.51,MT,PAGE-S08_202212_fabric.pdf
+PAGE-S08,Jan-2023,Grid Electricity,332369.34,kWh,PAGE-S08_202301_grid.pdf
+PAGE-S08,Jan-2023,Diesel - DG,3305.66,Litre,PAGE-S08_202301_diesel.pdf
+PAGE-S08,Jan-2023,Water Withdrawal - Groundwater,1472.25,KL,PAGE-S08_202301_water.pdf
+PAGE-S08,Jan-2023,Fabric Waste,10.39,MT,PAGE-S08_202301_fabric.pdf
+PAGE-S08,Feb-2023,Grid Electricity,311834.88,kWh,PAGE-S08_202302_grid.pdf
+PAGE-S08,Feb-2023,Diesel - DG,3486.99,Litre,PAGE-S08_202302_diesel.pdf
+PAGE-S08,Feb-2023,Water Withdrawal - Groundwater,1371.49,KL,PAGE-S08_202302_water.pdf
+PAGE-S08,Feb-2023,Fabric Waste,9.62,MT,PAGE-S08_202302_fabric.pdf
+PAGE-S08,Mar-2023,Grid Electricity,342904.59,kWh,PAGE-S08_202303_grid.pdf
+PAGE-S08,Mar-2023,Diesel - DG,3472.32,Litre,PAGE-S08_202303_diesel.pdf
+PAGE-S08,Mar-2023,Water Withdrawal - Groundwater,1475.99,KL,PAGE-S08_202303_water.pdf
+PAGE-S08,Mar-2023,Fabric Waste,9.55,MT,PAGE-S08_202303_fabric.pdf
+PAGE-S09,Apr-2022,Grid Electricity,281859.62,kWh,PAGE-S09_202204_grid.pdf
+PAGE-S09,Apr-2022,Diesel - DG,3115.06,Litre,PAGE-S09_202204_diesel.pdf
+PAGE-S09,Apr-2022,Water Withdrawal - Groundwater,1337.84,KL,PAGE-S09_202204_water.pdf
+PAGE-S09,Apr-2022,Fabric Waste,8.69,MT,PAGE-S09_202204_fabric.pdf
+PAGE-S09,May-2022,Grid Electricity,317960.36,kWh,PAGE-S09_202205_grid.pdf
+PAGE-S09,May-2022,Diesel - DG,3182.62,Litre,PAGE-S09_202205_diesel.pdf
+PAGE-S09,May-2022,Water Withdrawal - Groundwater,1175.94,KL,PAGE-S09_202205_water.pdf
+PAGE-S09,May-2022,Fabric Waste,9.52,MT,PAGE-S09_202205_fabric.pdf
+PAGE-S09,Jun-2022,Grid Electricity,309729.88,kWh,PAGE-S09_202206_grid.pdf
+PAGE-S09,Jun-2022,Diesel - DG,3148.18,Litre,PAGE-S09_202206_diesel.pdf
+PAGE-S09,Jun-2022,Water Withdrawal - Groundwater,1211.52,KL,PAGE-S09_202206_water.pdf
+PAGE-S09,Jun-2022,Fabric Waste,9.26,MT,PAGE-S09_202206_fabric.pdf
+PAGE-S09,Jul-2022,Grid Electricity,321104.18,kWh,PAGE-S09_202207_grid.pdf
+PAGE-S09,Jul-2022,Diesel - DG,3179.57,Litre,PAGE-S09_202207_diesel.pdf
+PAGE-S09,Jul-2022,Water Withdrawal - Groundwater,1264.34,KL,PAGE-S09_202207_water.pdf
+PAGE-S09,Jul-2022,Fabric Waste,9.62,MT,PAGE-S09_202207_fabric.pdf
+PAGE-S09,Aug-2022,Grid Electricity,317338.56,kWh,PAGE-S09_202208_grid.pdf
+PAGE-S09,Aug-2022,Diesel - DG,2909.63,Litre,PAGE-S09_202208_diesel.pdf
+PAGE-S09,Aug-2022,Water Withdrawal - Groundwater,1197.55,KL,PAGE-S09_202208_water.pdf
+PAGE-S09,Aug-2022,Fabric Waste,9.62,MT,PAGE-S09_202208_fabric.pdf
+PAGE-S09,Sep-2022,Grid Electricity,310607.53,kWh,PAGE-S09_202209_grid.pdf
+PAGE-S09,Sep-2022,Diesel - DG,3115.3,Litre,PAGE-S09_202209_diesel.pdf
+PAGE-S09,Sep-2022,Water Withdrawal - Groundwater,1233.37,KL,PAGE-S09_202209_water.pdf
+PAGE-S09,Sep-2022,Fabric Waste,9.06,MT,PAGE-S09_202209_fabric.pdf
+PAGE-S09,Oct-2022,Grid Electricity,288907.29,kWh,PAGE-S09_202210_grid.pdf
+PAGE-S09,Oct-2022,Diesel - DG,2880.18,Litre,PAGE-S09_202210_diesel.pdf
+PAGE-S09,Oct-2022,Water Withdrawal - Groundwater,1251.46,KL,PAGE-S09_202210_water.pdf
+PAGE-S09,Oct-2022,Fabric Waste,9.2,MT,PAGE-S09_202210_fabric.pdf
+PAGE-S09,Nov-2022,Grid Electricity,304842.21,kWh,PAGE-S09_202211_grid.pdf
+PAGE-S09,Nov-2022,Diesel - DG,3117.99,Litre,PAGE-S09_202211_diesel.pdf
+PAGE-S09,Nov-2022,Water Withdrawal - Groundwater,1183.35,KL,PAGE-S09_202211_water.pdf
+PAGE-S09,Nov-2022,Fabric Waste,9.53,MT,PAGE-S09_202211_fabric.pdf
+PAGE-S09,Dec-2022,Grid Electricity,319616.8,kWh,PAGE-S09_202212_grid.pdf
+PAGE-S09,Dec-2022,Diesel - DG,2842.82,Litre,PAGE-S09_202212_diesel.pdf
+PAGE-S09,Dec-2022,Water Withdrawal - Groundwater,1189.88,KL,PAGE-S09_202212_water.pdf
+PAGE-S09,Dec-2022,Fabric Waste,9.25,MT,PAGE-S09_202212_fabric.pdf
+PAGE-S09,Jan-2023,Grid Electricity,303804.41,kWh,PAGE-S09_202301_grid.pdf
+PAGE-S09,Jan-2023,Diesel - DG,2979.8,Litre,PAGE-S09_202301_diesel.pdf
+PAGE-S09,Jan-2023,Water Withdrawal - Groundwater,1308.91,KL,PAGE-S09_202301_water.pdf
+PAGE-S09,Jan-2023,Fabric Waste,9.03,MT,PAGE-S09_202301_fabric.pdf
+PAGE-S09,Feb-2023,Grid Electricity,296529.43,kWh,PAGE-S09_202302_grid.pdf
+PAGE-S09,Feb-2023,Diesel - DG,2981.31,Litre,PAGE-S09_202302_diesel.pdf
+PAGE-S09,Feb-2023,Water Withdrawal - Groundwater,1184.0,KL,PAGE-S09_202302_water.pdf
+PAGE-S09,Feb-2023,Fabric Waste,8.59,MT,PAGE-S09_202302_fabric.pdf
+PAGE-S09,Mar-2023,Grid Electricity,289581.06,kWh,PAGE-S09_202303_grid.pdf
+PAGE-S09,Mar-2023,Diesel - DG,2849.32,Litre,PAGE-S09_202303_diesel.pdf
+PAGE-S09,Mar-2023,Water Withdrawal - Groundwater,1262.03,KL,PAGE-S09_202303_water.pdf
+PAGE-S09,Mar-2023,Fabric Waste,9.27,MT,PAGE-S09_202303_fabric.pdf
+PAGE-S10,Apr-2022,Grid Electricity,339531.53,kWh,PAGE-S10_202204_grid.pdf
+PAGE-S10,Apr-2022,Diesel - DG,3489.39,Litre,PAGE-S10_202204_diesel.pdf
+PAGE-S10,Apr-2022,Water Withdrawal - Groundwater,1410.74,KL,PAGE-S10_202204_water.pdf
+PAGE-S10,Apr-2022,Fabric Waste,10.51,MT,PAGE-S10_202204_fabric.pdf
+PAGE-S10,May-2022,Grid Electricity,352160.92,kWh,PAGE-S10_202205_grid.pdf
+PAGE-S10,May-2022,Diesel - DG,3550.13,Litre,PAGE-S10_202205_diesel.pdf
+PAGE-S10,May-2022,Water Withdrawal - Groundwater,1360.38,KL,PAGE-S10_202205_water.pdf
+PAGE-S10,May-2022,Fabric Waste,9.49,MT,PAGE-S10_202205_fabric.pdf
+PAGE-S10,Jun-2022,Grid Electricity,352432.12,kWh,PAGE-S10_202206_grid.pdf
+PAGE-S10,Jun-2022,Diesel - DG,3437.23,Litre,PAGE-S10_202206_diesel.pdf
+PAGE-S10,Jun-2022,Water Withdrawal - Groundwater,1386.04,KL,PAGE-S10_202206_water.pdf
+PAGE-S10,Jun-2022,Fabric Waste,10.06,MT,PAGE-S10_202206_fabric.pdf
+PAGE-S10,Jul-2022,Grid Electricity,338355.25,kWh,PAGE-S10_202207_grid.pdf
+PAGE-S10,Jul-2022,Diesel - DG,3535.74,Litre,PAGE-S10_202207_diesel.pdf
+PAGE-S10,Jul-2022,Water Withdrawal - Groundwater,1383.78,KL,PAGE-S10_202207_water.pdf
+PAGE-S10,Jul-2022,Fabric Waste,9.45,MT,PAGE-S10_202207_fabric.pdf
+PAGE-S10,Aug-2022,Grid Electricity,330478.4,kWh,PAGE-S10_202208_grid.pdf
+PAGE-S10,Aug-2022,Diesel - DG,3571.53,Litre,PAGE-S10_202208_diesel.pdf
+PAGE-S10,Aug-2022,Water Withdrawal - Groundwater,1320.01,KL,PAGE-S10_202208_water.pdf
+PAGE-S10,Aug-2022,Fabric Waste,10.43,MT,PAGE-S10_202208_fabric.pdf
+PAGE-S10,Sep-2022,Grid Electricity,335116.91,kWh,PAGE-S10_202209_grid.pdf
+PAGE-S10,Sep-2022,Diesel - DG,3436.28,Litre,PAGE-S10_202209_diesel.pdf
+PAGE-S10,Sep-2022,Water Withdrawal - Groundwater,1374.5,KL,PAGE-S10_202209_water.pdf
+PAGE-S10,Sep-2022,Fabric Waste,10.28,MT,PAGE-S10_202209_fabric.pdf
+PAGE-S10,Oct-2022,Grid Electricity,344729.38,kWh,PAGE-S10_202210_grid.pdf
+PAGE-S10,Oct-2022,Diesel - DG,3403.24,Litre,PAGE-S10_202210_diesel.pdf
+PAGE-S10,Oct-2022,Water Withdrawal - Groundwater,1408.11,KL,PAGE-S10_202210_water.pdf
+PAGE-S10,Oct-2022,Fabric Waste,9.62,MT,PAGE-S10_202210_fabric.pdf
+PAGE-S10,Nov-2022,Grid Electricity,322258.15,kWh,PAGE-S10_202211_grid.pdf
+PAGE-S10,Nov-2022,Diesel - DG,3152.94,Litre,PAGE-S10_202211_diesel.pdf
+PAGE-S10,Nov-2022,Water Withdrawal - Groundwater,1437.86,KL,PAGE-S10_202211_water.pdf
+PAGE-S10,Nov-2022,Fabric Waste,9.82,MT,PAGE-S10_202211_fabric.pdf
+PAGE-S10,Dec-2022,Grid Electricity,334938.07,kWh,PAGE-S10_202212_grid.pdf
+PAGE-S10,Dec-2022,Diesel - DG,3183.32,Litre,PAGE-S10_202212_diesel.pdf
+PAGE-S10,Dec-2022,Water Withdrawal - Groundwater,1349.03,KL,PAGE-S10_202212_water.pdf
+PAGE-S10,Dec-2022,Fabric Waste,10.27,MT,PAGE-S10_202212_fabric.pdf
+PAGE-S10,Jan-2023,Grid Electricity,354241.83,kWh,PAGE-S10_202301_grid.pdf
+PAGE-S10,Jan-2023,Diesel - DG,3227.75,Litre,PAGE-S10_202301_diesel.pdf
+PAGE-S10,Jan-2023,Water Withdrawal - Groundwater,1473.5,KL,PAGE-S10_202301_water.pdf
+PAGE-S10,Jan-2023,Fabric Waste,9.44,MT,PAGE-S10_202301_fabric.pdf
+PAGE-S10,Feb-2023,Grid Electricity,325945.56,kWh,PAGE-S10_202302_grid.pdf
+PAGE-S10,Feb-2023,Diesel - DG,3228.09,Litre,PAGE-S10_202302_diesel.pdf
+PAGE-S10,Feb-2023,Water Withdrawal - Groundwater,1469.04,KL,PAGE-S10_202302_water.pdf
+PAGE-S10,Feb-2023,Fabric Waste,10.61,MT,PAGE-S10_202302_fabric.pdf
+PAGE-S10,Mar-2023,Grid Electricity,322318.47,kWh,PAGE-S10_202303_grid.pdf
+PAGE-S10,Mar-2023,Diesel - DG,3174.2,Litre,PAGE-S10_202303_diesel.pdf
+PAGE-S10,Mar-2023,Water Withdrawal - Groundwater,1440.68,KL,PAGE-S10_202303_water.pdf
+PAGE-S10,Mar-2023,Fabric Waste,10.59,MT,PAGE-S10_202303_fabric.pdf
+PAGE-S11,Apr-2022,Grid Electricity,402512.51,kWh,PAGE-S11_202204_grid.pdf
+PAGE-S11,Apr-2022,Diesel - DG,3820.07,Litre,PAGE-S11_202204_diesel.pdf
+PAGE-S11,Apr-2022,Water Withdrawal - Groundwater,1666.61,KL,PAGE-S11_202204_water.pdf
+PAGE-S11,Apr-2022,Fabric Waste,12.0,MT,PAGE-S11_202204_fabric.pdf
+PAGE-S11,May-2022,Grid Electricity,375223.83,kWh,PAGE-S11_202205_grid.pdf
+PAGE-S11,May-2022,Diesel - DG,3693.59,Litre,PAGE-S11_202205_diesel.pdf
+PAGE-S11,May-2022,Water Withdrawal - Groundwater,1656.77,KL,PAGE-S11_202205_water.pdf
+PAGE-S11,May-2022,Fabric Waste,11.72,MT,PAGE-S11_202205_fabric.pdf
+PAGE-S11,Jun-2022,Grid Electricity,396854.91,kWh,PAGE-S11_202206_grid.pdf
+PAGE-S11,Jun-2022,Diesel - DG,3843.43,Litre,PAGE-S11_202206_diesel.pdf
+PAGE-S11,Jun-2022,Water Withdrawal - Groundwater,1634.98,KL,PAGE-S11_202206_water.pdf
+PAGE-S11,Jun-2022,Fabric Waste,11.86,MT,PAGE-S11_202206_fabric.pdf
+PAGE-S11,Jul-2022,Grid Electricity,419743.11,kWh,PAGE-S11_202207_grid.pdf
+PAGE-S11,Jul-2022,Diesel - DG,4154.14,Litre,PAGE-S11_202207_diesel.pdf
+PAGE-S11,Jul-2022,Water Withdrawal - Groundwater,1570.87,KL,PAGE-S11_202207_water.pdf
+PAGE-S11,Jul-2022,Fabric Waste,11.16,MT,PAGE-S11_202207_fabric.pdf
+PAGE-S11,Aug-2022,Grid Electricity,400569.03,kWh,PAGE-S11_202208_grid.pdf
+PAGE-S11,Aug-2022,Diesel - DG,3980.64,Litre,PAGE-S11_202208_diesel.pdf
+PAGE-S11,Aug-2022,Water Withdrawal - Groundwater,1587.84,KL,PAGE-S11_202208_water.pdf
+PAGE-S11,Aug-2022,Fabric Waste,11.59,MT,PAGE-S11_202208_fabric.pdf
+PAGE-S11,Sep-2022,Grid Electricity,393185.06,kWh,PAGE-S11_202209_grid.pdf
+PAGE-S11,Sep-2022,Diesel - DG,3885.73,Litre,PAGE-S11_202209_diesel.pdf
+PAGE-S11,Sep-2022,Water Withdrawal - Groundwater,1671.59,KL,PAGE-S11_202209_water.pdf
+PAGE-S11,Sep-2022,Fabric Waste,12.4,MT,PAGE-S11_202209_fabric.pdf
+PAGE-S11,Oct-2022,Grid Electricity,410495.55,kWh,PAGE-S11_202210_grid.pdf
+PAGE-S11,Oct-2022,Diesel - DG,4017.22,Litre,PAGE-S11_202210_diesel.pdf
+PAGE-S11,Oct-2022,Water Withdrawal - Groundwater,1594.66,KL,PAGE-S11_202210_water.pdf
+PAGE-S11,Oct-2022,Fabric Waste,12.56,MT,PAGE-S11_202210_fabric.pdf
+PAGE-S11,Nov-2022,Grid Electricity,388597.78,kWh,PAGE-S11_202211_grid.pdf
+PAGE-S11,Nov-2022,Diesel - DG,3731.31,Litre,PAGE-S11_202211_diesel.pdf
+PAGE-S11,Nov-2022,Water Withdrawal - Groundwater,1657.27,KL,PAGE-S11_202211_water.pdf
+PAGE-S11,Nov-2022,Fabric Waste,11.45,MT,PAGE-S11_202211_fabric.pdf
+PAGE-S11,Dec-2022,Grid Electricity,370130.66,kWh,PAGE-S11_202212_grid.pdf
+PAGE-S11,Dec-2022,Diesel - DG,4004.96,Litre,PAGE-S11_202212_diesel.pdf
+PAGE-S11,Dec-2022,Water Withdrawal - Groundwater,1683.99,KL,PAGE-S11_202212_water.pdf
+PAGE-S11,Dec-2022,Fabric Waste,11.04,MT,PAGE-S11_202212_fabric.pdf
+PAGE-S11,Jan-2023,Grid Electricity,409619.66,kWh,PAGE-S11_202301_grid.pdf
+PAGE-S11,Jan-2023,Diesel - DG,3753.59,Litre,PAGE-S11_202301_diesel.pdf
+PAGE-S11,Jan-2023,Water Withdrawal - Groundwater,1735.32,KL,PAGE-S11_202301_water.pdf
+PAGE-S11,Jan-2023,Fabric Waste,11.21,MT,PAGE-S11_202301_fabric.pdf
+PAGE-S11,Feb-2023,Grid Electricity,406891.18,kWh,PAGE-S11_202302_grid.pdf
+PAGE-S11,Feb-2023,Diesel - DG,4009.87,Litre,PAGE-S11_202302_diesel.pdf
+PAGE-S11,Feb-2023,Water Withdrawal - Groundwater,1626.77,KL,PAGE-S11_202302_water.pdf
+PAGE-S11,Feb-2023,Fabric Waste,11.13,MT,PAGE-S11_202302_fabric.pdf
+PAGE-S11,Mar-2023,Grid Electricity,413930.45,kWh,PAGE-S11_202303_grid.pdf
+PAGE-S11,Mar-2023,Diesel - DG,4085.25,Litre,PAGE-S11_202303_diesel.pdf
+PAGE-S11,Mar-2023,Water Withdrawal - Groundwater,1734.53,KL,PAGE-S11_202303_water.pdf
+PAGE-S11,Mar-2023,Fabric Waste,12.45,MT,PAGE-S11_202303_fabric.pdf

@@ -1,0 +1,33 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S01,Month,May 2026
+Approved in SafeOps360,2026-06-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,31673.0,
+Hours worked — other than permanent employees,3273.0,
+Hours worked — permanent workers,128728.0,
+Hours worked — other than permanent workers,88132.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,1.0,INC-KTW-S01-2605-001
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,2.0,INC-KTW-S01-2605-001 INC-KTW-S01-2605-002
+Safety-related incidents,5.0,INC-KTW-S01-2605-001 INC-KTW-S01-2605-002 INC-KTW-S01-2605-003 INC-KTW-S01-2605-004 INC-KTW-S01-2605-005
+People trained on health and safety,86.0,
+Exposure hours (manhours),251806.0,
+Lost-time injuries,1.0,INC-KTW-S01-2605-001
+Recordable injuries,2.0,INC-KTW-S01-2605-001 INC-KTW-S01-2605-002
+Fatalities,0.0,
+Near misses reported,3.0,INC-KTW-S01-2605-006 INC-KTW-S01-2605-007 INC-KTW-S01-2605-008
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S01-2605-001,2026-05-15,LTI,WRK,PERM,no,Forklift reversing struck a worker's foot,1
+INC-KTW-S01-2605-002,2026-05-22,MTC,WRK,PERM,no,Wrist strain at the folding table,1
+INC-KTW-S01-2605-003,2026-05-07,FAC,WRK,PERM,no,"Small cut, first aid given",1
+INC-KTW-S01-2605-004,2026-05-09,FAC,WRK,OTHER,no,Splinter from a pallet,1
+INC-KTW-S01-2605-005,2026-05-04,FAC,WRK,OTHER,no,Splinter from a pallet,1
+INC-KTW-S01-2605-006,2026-05-22,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-KTW-S01-2605-007,2026-05-08,NEAR_MISS,EMP,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S01-2605-008,2026-05-26,NEAR_MISS,WRK,OTHER,no,Forklift near-miss at a blind corner,1

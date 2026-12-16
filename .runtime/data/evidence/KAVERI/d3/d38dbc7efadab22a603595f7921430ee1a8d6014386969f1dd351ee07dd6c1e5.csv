@@ -1,0 +1,42 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S14,Month,May 2026
+Approved in SafeOps360,2026-06-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,23995.0,
+Hours worked — other than permanent employees,3149.0,
+Hours worked — permanent workers,130307.0,
+Hours worked — other than permanent workers,84782.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,2.0,INC-KTW-S14-2605-001 INC-KTW-S14-2605-002
+Safety-related incidents,6.0,INC-KTW-S14-2605-001 INC-KTW-S14-2605-002 INC-KTW-S14-2605-003 INC-KTW-S14-2605-004 INC-KTW-S14-2605-005 INC-KTW-S14-2605-017
+People trained on health and safety,95.0,
+Exposure hours (manhours),242233.0,
+Lost-time injuries,0.0,
+Recordable injuries,2.0,INC-KTW-S14-2605-001 INC-KTW-S14-2605-002
+Fatalities,0.0,
+Near misses reported,11.0,INC-KTW-S14-2605-006 INC-KTW-S14-2605-007 INC-KTW-S14-2605-008 INC-KTW-S14-2605-009 INC-KTW-S14-2605-010 INC-KTW-S14-2605-011 INC-KTW-S14-2605-012 INC-KTW-S14-2605-013 INC-KTW-S14-2605-014 INC-KTW-S14-2605-015 INC-KTW-S14-2605-016
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S14-2605-001,2026-05-20,MTC,WRK,PERM,no,Needle prick on the line,1
+INC-KTW-S14-2605-002,2026-05-26,MTC,WRK,PERM,no,Needle prick on the line,1
+INC-KTW-S14-2605-003,2026-05-27,FAC,WRK,PERM,no,Minor scrape on a rack edge,1
+INC-KTW-S14-2605-004,2026-05-01,FAC,WRK,PERM,no,"Small cut, first aid given",1
+INC-KTW-S14-2605-005,2026-05-13,FAC,WRK,PERM,no,Minor scrape on a rack edge,1
+INC-KTW-S14-2605-006,2026-05-11,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-KTW-S14-2605-007,2026-05-13,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1
+INC-KTW-S14-2605-008,2026-05-25,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S14-2605-009,2026-05-27,NEAR_MISS,WRK,OTHER,no,Loose cable across the aisle,1
+INC-KTW-S14-2605-010,2026-05-27,NEAR_MISS,WRK,OTHER,no,Pallet nearly toppled in the stores,1
+INC-KTW-S14-2605-011,2026-05-09,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-KTW-S14-2605-012,2026-05-28,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-KTW-S14-2605-013,2026-05-10,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1
+INC-KTW-S14-2605-014,2026-05-26,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S14-2605-015,2026-05-07,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S14-2605-016,2026-05-09,NEAR_MISS,WRK,OTHER,no,Steam hose found leaking,1
+INC-KTW-S14-2605-017,2026-05-28,PROPERTY,WRK,PERM,no,Rack damaged by a pallet truck,1

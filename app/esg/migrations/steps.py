@@ -11,6 +11,7 @@ from .. import models_connectors as C
 from .. import models_intake as I
 from .. import models_quality as Q
 from .. import models_analytics as AN
+from .. import models_apparel as AP
 from .. import models_board as BD
 from .. import models_scope3 as S3
 from .. import models_social as SO
@@ -180,3 +181,16 @@ async def board(conn: AsyncConnection) -> None:
     """The board paper: reworded headlines kept with the facts they were checked against, and the
     board packs exported, each with its file hash and the runs its figures came from."""
     await create_tables(conn, BD.BOARD_TABLES)
+
+
+@step("0104_apparel")
+async def apparel(conn: AsyncConnection) -> None:
+    """Higg FEM imports (facility map, assessments waiting for review), the ZDHC conformance list,
+    supplier chemical inventories and wastewater tests, and the wastewater limits they are judged
+    against. A partner's supplier-specific Scope 3 figure says where it came from and whether it was
+    verified; a site chemical line keeps its ZDHC list match."""
+    await create_tables(conn, AP.APPAREL_TABLES)
+    await add_columns(conn, M.EsgSiteChemical, AP.SITE_CHEMICAL_COLUMNS)
+    await add_columns(conn, M.ValueChainPartner, AP.PARTNER_COLUMNS)
+    await conn.execute(text('''UPDATE "ValueChainPartner" SET "scope3Source" = 'supplier_portal'
+                               WHERE "scope3EmissionsTco2e" IS NOT NULL AND "scope3Source" IS NULL'''))

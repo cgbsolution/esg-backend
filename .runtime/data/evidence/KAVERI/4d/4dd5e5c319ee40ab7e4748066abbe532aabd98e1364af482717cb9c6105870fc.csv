@@ -1,0 +1,35 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S02,Month,May 2026
+Approved in SafeOps360,2026-06-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,20546.0,
+Hours worked — other than permanent employees,2925.0,
+Hours worked — permanent workers,122769.0,
+Hours worked — other than permanent workers,78745.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,2.0,INC-KTW-S02-2605-001 INC-KTW-S02-2605-002
+Safety-related incidents,6.0,INC-KTW-S02-2605-001 INC-KTW-S02-2605-002 INC-KTW-S02-2605-003 INC-KTW-S02-2605-004 INC-KTW-S02-2605-005 INC-KTW-S02-2605-010
+People trained on health and safety,86.0,
+Exposure hours (manhours),224985.0,
+Lost-time injuries,0.0,
+Recordable injuries,2.0,INC-KTW-S02-2605-001 INC-KTW-S02-2605-002
+Fatalities,0.0,
+Near misses reported,4.0,INC-KTW-S02-2605-006 INC-KTW-S02-2605-007 INC-KTW-S02-2605-008 INC-KTW-S02-2605-009
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S02-2605-001,2026-05-16,MTC,WRK,PERM,no,Wrist strain at the folding table,1
+INC-KTW-S02-2605-002,2026-05-20,MTC,WRK,OTHER,no,Needle prick on the line,1
+INC-KTW-S02-2605-003,2026-05-13,FAC,WRK,OTHER,no,"Small cut, first aid given",1
+INC-KTW-S02-2605-004,2026-05-26,FAC,WRK,OTHER,no,"Headache in the heat, rested",1
+INC-KTW-S02-2605-005,2026-05-23,FAC,WRK,OTHER,no,Splinter from a pallet,1
+INC-KTW-S02-2605-006,2026-05-25,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S02-2605-007,2026-05-07,NEAR_MISS,EMP,PERM,no,Loose cable across the aisle,1
+INC-KTW-S02-2605-008,2026-05-13,NEAR_MISS,EMP,PERM,no,Loose cable across the aisle,1
+INC-KTW-S02-2605-009,2026-05-02,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-KTW-S02-2605-010,2026-05-06,PROPERTY,EMP,PERM,no,Door frame struck by a forklift,1

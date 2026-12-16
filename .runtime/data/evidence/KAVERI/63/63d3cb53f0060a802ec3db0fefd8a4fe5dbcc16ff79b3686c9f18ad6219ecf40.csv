@@ -1,0 +1,29 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S03,Month,Jun 2026
+Approved in SafeOps360,2026-07-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,24469.0,
+Hours worked — other than permanent employees,2663.0,
+Hours worked — permanent workers,106037.0,
+Hours worked — other than permanent workers,71707.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,0.0,
+Safety-related incidents,1.0,INC-KTW-S03-2606-001
+People trained on health and safety,55.0,
+Exposure hours (manhours),204876.0,
+Lost-time injuries,0.0,
+Recordable injuries,0.0,
+Fatalities,0.0,
+Near misses reported,3.0,INC-KTW-S03-2606-002 INC-KTW-S03-2606-003 INC-KTW-S03-2606-004
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S03-2606-001,2026-06-07,FAC,WRK,PERM,no,"Small cut, first aid given",1
+INC-KTW-S03-2606-002,2026-06-24,NEAR_MISS,WRK,OTHER,no,Fire exit partly blocked by cartons,1
+INC-KTW-S03-2606-003,2026-06-28,NEAR_MISS,WRK,PERM,no,Loose cable across the aisle,1
+INC-KTW-S03-2606-004,2026-06-04,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1

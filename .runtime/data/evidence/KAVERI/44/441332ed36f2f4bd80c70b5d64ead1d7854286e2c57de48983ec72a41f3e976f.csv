@@ -1,0 +1,31 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S08,Month,Jun 2026
+Approved in SafeOps360,not yet
+
+Figure,Value,Incidents
+Hours worked — permanent employees,21406.0,
+Hours worked — other than permanent employees,3011.0,
+Hours worked — permanent workers,126143.0,
+Hours worked — other than permanent workers,81070.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,1.0,INC-KTW-S08-2606-001
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,1.0,INC-KTW-S08-2606-001
+Safety-related incidents,2.0,INC-KTW-S08-2606-001 INC-KTW-S08-2606-002
+People trained on health and safety,79.0,
+Exposure hours (manhours),231630.0,
+Lost-time injuries,1.0,INC-KTW-S08-2606-001
+Recordable injuries,1.0,INC-KTW-S08-2606-001
+Fatalities,0.0,
+Near misses reported,4.0,INC-KTW-S08-2606-003 INC-KTW-S08-2606-004 INC-KTW-S08-2606-005 INC-KTW-S08-2606-006
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S08-2606-001,2026-06-12,LTI,WRK,PERM,no,Back strain lifting a fabric roll,1
+INC-KTW-S08-2606-002,2026-06-02,FAC,WRK,OTHER,no,"Headache in the heat, rested",1
+INC-KTW-S08-2606-003,2026-06-18,NEAR_MISS,WRK,PERM,no,Steam hose found leaking,1
+INC-KTW-S08-2606-004,2026-06-20,NEAR_MISS,WRK,OTHER,no,Loose cable across the aisle,1
+INC-KTW-S08-2606-005,2026-06-06,NEAR_MISS,WRK,OTHER,no,Steam hose found leaking,1
+INC-KTW-S08-2606-006,2026-06-11,NEAR_MISS,EMP,PERM,no,Pallet nearly toppled in the stores,1

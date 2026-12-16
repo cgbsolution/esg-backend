@@ -56,6 +56,7 @@ class Line:
     compl: int | None = None
     records: tuple[str, ...] = ()
     reported: float | None = None  # tCO2e the supplier reported for this spend
+    verified: bool = False  # the reported figure was verified by a third party (e.g. a verified Higg FEM)
 
 
 @dataclass(frozen=True)
@@ -170,7 +171,8 @@ def _temporal(year: int | None, fy: str) -> int:
 
 def dqi(line: Line, f: Factor | None, method: str) -> tuple[float, dict]:
     if line.reported is not None:
-        parts = {"technology": 1, "temporal": 1, "geographical": 1, "completeness": line.compl or 2, "reliability": 3}
+        # Verified data ranks above self-assessed (WS4): reliability 1 against 3.
+        parts = {"technology": 1, "temporal": 1, "geographical": 1, "completeness": line.compl or 2, "reliability": 1 if line.verified else 3}
     else:
         assert f is not None
         rr = _region_rank(f, line)
@@ -202,8 +204,11 @@ def ledger_lines(fy: str, records, overrides, partner_fy: dict | None = None) ->
         ovs = sorted((o for o in overrides if o.category_metric == metric and (partner_fy or {}).get(o.partner_id, fy) == fy),
                      key=lambda o: o.partner_id) if cat == 1 else []
         for o in ovs:
+            verified, src = getattr(o, "verified", False), getattr(o, "source", "supplier_portal")
             out.append(Line(key=f"partner:{o.partner_id}:{metric}", fy=fy, cat=cat, at=at, q=o.spend_inr, u="INR", mg=mg, pid=o.partner_id,
-                            src="supplier_portal", reported=o.tco2e, desc="Supplier-reported emissions for its share of the spend"))
+                            src=src, reported=o.tco2e, verified=verified,
+                            desc=("Supplier emissions from its Higg FEM" if src == "higg_import" else "Supplier-reported emissions")
+                            + (" (verified)" if verified else "") + " for its share of the spend"))
         rest = max(total - sum(o.spend_inr for o in ovs), 0) if ovs else total
         out.append(Line(key=f"rec:{metric}", fy=fy, cat=cat, at=at, q=rest, u=unit, mg=mg, records=ids,
                         desc="From approved entries" + (" (less the suppliers that reported their own figure)" if ovs else "")))
@@ -402,7 +407,7 @@ def compute(fys: list[str], records, sets, overrides, s3: dict) -> tuple[list, l
         # A supplier's survey total, as kg CO2e per rupee of its spend, for lines that name that supplier.
         return [Factor(id=f"partner:{o.partner_id}", label="Reported by the supplier in the value-chain survey", level="SUPPLIER", at="*",
                        au="INR", cat=1, region="IN", valid_from=fy_bounds(fy)[0], valid_to=None, source="SUPPLIER", pid=o.partner_id,
-                       co2e=o.tco2e * 1000 / o.spend_inr, year=fy_bounds(fy)[1].year, real=False)
+                       co2e=o.tco2e * 1000 / o.spend_inr, year=fy_bounds(fy)[1].year, verified=getattr(o, "verified", False), real=False)
                 for o in sorted(overrides, key=lambda o: o.partner_id) if o.spend_inr > 0 and partner_fy.get(o.partner_id, fy) == fy]
 
     mappings = {str(k): {kk.strip().lower(): vv for kk, vv in v.items()} for k, v in (s3.get("mappings") or {}).items()}

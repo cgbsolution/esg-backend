@@ -1,0 +1,38 @@
+SafeOps360 tenant,KAVERI,Site,KTW-S02,Month,Apr 2026
+Approved in SafeOps360,2026-05-05T04:30:00+00:00
+
+Figure,Value,Incidents
+Hours worked — permanent employees,24588.0,
+Hours worked — other than permanent employees,3128.0,
+Hours worked — permanent workers,128699.0,
+Hours worked — other than permanent workers,63881.0,
+Lost-time injuries — employees,0.0,
+Lost-time injuries — workers,0.0,
+Fatalities — employees,0.0,
+Fatalities — workers,0.0,
+High-consequence injuries — employees,0.0,
+High-consequence injuries — workers,0.0,
+Recordable injuries — employees,0.0,
+Recordable injuries — workers,1.0,INC-KTW-S02-2604-001
+Safety-related incidents,4.0,INC-KTW-S02-2604-001 INC-KTW-S02-2604-002 INC-KTW-S02-2604-003 INC-KTW-S02-2604-004
+People trained on health and safety,76.0,
+Exposure hours (manhours),220296.0,
+Lost-time injuries,0.0,
+Recordable injuries,1.0,INC-KTW-S02-2604-001
+Fatalities,0.0,
+Near misses reported,9.0,INC-KTW-S02-2604-005 INC-KTW-S02-2604-006 INC-KTW-S02-2604-007 INC-KTW-S02-2604-008 INC-KTW-S02-2604-009 INC-KTW-S02-2604-010 INC-KTW-S02-2604-011 INC-KTW-S02-2604-012 INC-KTW-S02-2604-013
+
+Incident,Date,Category,Group,Employment,High consequence,Title,Version
+INC-KTW-S02-2604-001,2026-04-03,RWC,WRK,OTHER,no,Ankle twist on the stairs: restricted duty,1
+INC-KTW-S02-2604-002,2026-04-17,FAC,WRK,PERM,no,Splinter from a pallet,1
+INC-KTW-S02-2604-003,2026-04-06,FAC,EMP,PERM,no,Minor scrape on a rack edge,1
+INC-KTW-S02-2604-004,2026-04-20,FAC,WRK,PERM,no,"Headache in the heat, rested",1
+INC-KTW-S02-2604-005,2026-04-22,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-KTW-S02-2604-006,2026-04-10,NEAR_MISS,WRK,PERM,no,Pallet nearly toppled in the stores,1
+INC-KTW-S02-2604-007,2026-04-04,NEAR_MISS,WRK,PERM,no,Forklift near-miss at a blind corner,1
+INC-KTW-S02-2604-008,2026-04-27,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S02-2604-009,2026-04-28,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S02-2604-010,2026-04-12,NEAR_MISS,WRK,OTHER,no,Guard missing on an overlock machine,1
+INC-KTW-S02-2604-011,2026-04-07,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
+INC-KTW-S02-2604-012,2026-04-17,NEAR_MISS,EMP,PERM,no,Steam hose found leaking,1
+INC-KTW-S02-2604-013,2026-04-26,NEAR_MISS,WRK,PERM,no,Fire exit partly blocked by cartons,1
