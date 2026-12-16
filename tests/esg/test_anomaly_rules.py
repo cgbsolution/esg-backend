@@ -86,6 +86,17 @@ def test_zero_where_the_site_always_reports_blocks():
     assert z.severity == BLOCK and "median over the last 6 months is 183.5 h" in z.explanation
 
 
+def test_a_month_without_injuries_is_not_a_missed_reading():
+    """Zero recordable injuries after months with some is good news, not a meter left unread."""
+    hist = dict(zip(months_before(MAY, 6), [1, 2, 1, 0, 1, 1]))
+    e = Entry(metric_code="RECORDABLE_COUNT", metric_name="Recordable injuries", month=MAY, value=0, canonical_unit="count", entered_unit="count",
+              is_count=True, event_count=True, history=hist)
+    assert "ZERO_WHERE_HISTORY" not in codes(evaluate(e))
+    hours = Entry(metric_code="MANHOURS_H", metric_name="Man-hours worked", month=MAY, value=0, canonical_unit="h", entered_unit="h",
+                  history=dict(zip(months_before(MAY, 6), [9e4] * 6)))
+    assert "ZERO_WHERE_HISTORY" in codes(evaluate(hours))  # no hours worked at all still needs a look
+
+
 def test_negative_and_physical_bounds_block():
     assert codes(evaluate(grid(-5))) >= {"NEGATIVE"}
     hours = Entry(metric_code="DG_RUN_HOURS", metric_name="DG set run-hours", month=MAY, value=745, canonical_unit="h", entered_unit="h")

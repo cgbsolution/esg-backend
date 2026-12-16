@@ -148,7 +148,7 @@ async def build_entries(db: AsyncSession, partition: str, records: list[M.EsgAct
             value=r.normalisedValue, canonical_unit=unit, entered_unit=r.unit,
             unit_family_ok=r.unit == unit or r.unit in allowed_units(unit),
             allow_negative=bool(meta.get("allowNegative")), evidence_required=bool(meta.get("evidenceRequired")),
-            is_count=unit in _COUNT_UNITS, site_type=stype, history=hist, peers=peers, own_per_unit=own,
+            is_count=unit in _COUNT_UNITS, event_count=unit in _COUNT_UNITS and meta.get("category") == "SAFETY", site_type=stype, history=hist, peers=peers, own_per_unit=own,
             peer_basis=PER_THOUSAND if per_piece else "absolute",
             evidence=[Evidence(e.sha256, _bill_no(e)) for e in my_ev], evidence_elsewhere=elsewhere,
             ocr=bool(fields), ocr_fields={k: v for k, v in fields.items() if isinstance(v, dict)})))

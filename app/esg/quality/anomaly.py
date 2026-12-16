@@ -84,6 +84,8 @@ class Entry:
     allow_negative: bool = False
     evidence_required: bool = False
     is_count: bool = False
+    # a count of events (injuries, incidents): a month with none is the usual case, not a missed reading
+    event_count: bool = False
     site_type: str | None = None
     # month (first day) -> value, earlier months only, same site and measure
     history: dict[date, float] = field(default_factory=dict)
@@ -210,7 +212,7 @@ def evaluate(e: Entry, th: Thresholds = DEFAULTS) -> list[Finding]:
 
     # ── against this site's own history ──
     trail6 = _trailing(e, 6)
-    if e.value == 0 and trail6 and statistics.median(trail6) > 0:
+    if e.value == 0 and trail6 and statistics.median(trail6) > 0 and not e.event_count:
         m6 = statistics.median(trail6)
         add("ZERO_WHERE_HISTORY", 0, None, None,
             f"0 {u} reported, but this site's median over the last 6 months is {_v(m6, u)}. Check the reading was taken and the meter was not replaced.")
