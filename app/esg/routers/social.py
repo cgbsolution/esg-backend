@@ -13,7 +13,10 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import hashlib
+import mimetypes
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,8 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_db
 
 from .. import models as M
-from ..access import EsgCtx, audit, fy_of, require_esg
-from ..common import parse_month, site_map, user_names
+from ..access import EsgCtx, audit, client_ip, fy_of, require_esg
+from ..common import parse_month, site_map, store_bytes, user_names
 from ..flags import need_flag
 from ..models_social import (FREQUENCIES, POLICY_ACTIVE, POLICY_RETIRED, PRINCIPLES, REVIEWERS,
                              MockSafeOps360Hours, MockSafeOps360Incident, MockSafeOps360Instance, MockSafeOps360Signoff, EsgPolicy,
@@ -213,8 +216,47 @@ async def policies(include_retired: bool = False, ctx: EsgCtx = Depends(_dep("ES
         q = q.where(EsgPolicy.status == POLICY_ACTIVE)
     rows = (await db.execute(q.order_by(EsgPolicy.name))).scalars().all()
     names = await user_names(db, {p.ownerId for p in rows})
-    return {"policies": [_policy_out(p, names) for p in rows], "principles": list(PRINCIPLES), "reviewers": list(REVIEWERS),
-            "frequencies": list(FREQUENCIES), "canEdit": ctx.has("ESG.REPORT")}
+    docs = {e.id: e for e in (await db.execute(select(M.EsgEvidence).where(
+        M.EsgEvidence.partition == ctx.partition, M.EsgEvidence.id.in_([p.evidenceId for p in rows if p.evidenceId])))).scalars()}
+    out = [_policy_out(p, names) | {"document": {"id": d.id, "name": d.originalName} if (d := docs.get(p.evidenceId or "")) else None}
+           for p in rows]
+    can_edit = ctx.has("ESG.REPORT")
+    people = []
+    if can_edit:
+        from ..tenancy import tenant_user_ids
+
+        people = sorted(({"id": i, "name": n} for i, n in (await user_names(db, await tenant_user_ids(db, ctx.partition))).items()),
+                        key=lambda x: x["name"])
+    return {"policies": out, "principles": list(PRINCIPLES), "reviewers": list(REVIEWERS), "frequencies": list(FREQUENCIES),
+            "canEdit": can_edit, "people": people}
+
+
+@router.post("/policies/document")
+async def policy_document(request: Request, file: UploadFile = File(...), ctx: EsgCtx = Depends(_dep("ESG.REPORT")),
+                          db: AsyncSession = Depends(get_db)):
+    """Keep a policy's document (a PDF) as evidence of the company; the same file uploaded again is the stored copy."""
+    content = await file.read()
+    if not content:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "The file is empty")
+    if len(content) > 15 * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Files up to 15 MB are accepted")
+    mime = file.content_type or mimetypes.guess_type(file.filename or "")[0] or "application/octet-stream"
+    if mime != "application/pdf":
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Upload the policy as a PDF")
+    sha = hashlib.sha256(content).hexdigest()
+    same = (await db.execute(select(M.EsgEvidence).where(M.EsgEvidence.partition == ctx.partition, M.EsgEvidence.sha256 == sha,
+                                                         M.EsgEvidence.deletedAt.is_(None)).limit(1))).scalar_one_or_none()
+    if same is not None:
+        return {"id": same.id, "name": same.originalName, "sha256": sha, "reused": True}
+    plant = await F.corporate_site(db, ctx.partition)
+    sha, key = store_bytes(ctx.partition, content, ".pdf")
+    e = M.EsgEvidence(partition=ctx.partition, plantId=plant, storageKey=key, sha256=sha, sizeBytes=len(content), mimeType=mime,
+                      originalName=file.filename or "policy.pdf", captureMethod="UPLOAD", capturedById=ctx.user.id, capturedAt=_now())
+    db.add(e)
+    await db.flush()
+    await audit(db, ctx.partition, ctx.user, "EVIDENCE_UPLOAD", "EsgEvidence", e.id, {"sha256": sha, "use": "policy", "ip": client_ip(request)})
+    await db.commit()
+    return {"id": e.id, "name": e.originalName, "sha256": sha, "reused": False}
 
 
 @router.post("/policies")

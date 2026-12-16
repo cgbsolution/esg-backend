@@ -358,6 +358,37 @@ async def test_policy_values_are_checked(api):
     assert (await post(ownerId=await user_id(api, PAGE_ADMIN))).status_code == 422  # a person of another company
 
 
+async def test_form_preview_works_out_references_to_other_tables(api):
+    """P3E9's "Total (A)" is Section A's headcount, itself a total: the form shows it and the share uses it."""
+    await api.login(LEAD)
+    f = await ok(await api.get(f"{S}/forms/P3E9", params={"fy": CLOSED}))
+    total, reviewed = f["cells"]["S_A18A_TE_M"]["value"], f["cells"]["S_P3E9_EMP_M_REVIEWED"]["value"]
+    assert total and total > 0 and reviewed is not None
+    assert abs(f["cells"]["S_P3E9_EMP_M_REVIEWED_P"]["value"] - 100 * reviewed / total) < 1e-6
+
+
+async def test_policy_document_and_owner_choices(api, monkeypatch, tmp_path):
+    monkeypatch.setenv("ESG_EVIDENCE_DIR", str(tmp_path))
+    await api.login(LEAD)
+    d = await ok(await api.get(f"{S}/policies"))
+    people = {p["id"] for p in d["people"]}
+    assert await user_id(api, HR) in people and await user_id(api, PAGE_ADMIN) not in people  # only this company's people
+    pdf = b"%PDF-1.4\n% a policy\n1 0 obj <<>> endobj\ntrailer <<>>\n%%EOF\n"
+    up = await ok(await api.post(f"{S}/policies/document", files={"file": ("posh-policy.pdf", pdf, "application/pdf")}))
+    assert up["reused"] is False and up["name"] == "posh-policy.pdf"
+    assert (await ok(await api.post(f"{S}/policies/document", files={"file": ("copy.pdf", pdf, "application/pdf")})))["id"] == up["id"]
+    assert (await api.post(f"{S}/policies/document", files={"file": ("p.txt", b"text", "text/plain")})).status_code == 415
+    pid = (await ok(await api.post(f"{S}/policies", json={**POLICY, "evidenceId": up["id"]})))["id"]
+    p = next(p for p in (await ok(await api.get(f"{S}/policies")))["policies"] if p["id"] == pid)
+    assert p["document"] == {"id": up["id"], "name": "posh-policy.pdf"}
+    assert (await api.get(f"/api/esg/evidence/{up['id']}/download")).status_code == 200
+    await api.login(CO)
+    assert (await ok(await api.get(f"{S}/policies")))["people"] == []
+    assert (await api.post(f"{S}/policies/document", files={"file": ("x.pdf", pdf, "application/pdf")})).status_code == 403
+    await api.login(PAGE_ADMIN)
+    assert (await api.post(f"{S}/policies", json={**POLICY, "evidenceId": up["id"]})).status_code == 422  # another company's file
+
+
 async def test_policy_register_is_kept_per_company_and_by_role(api):
     await api.login(LEAD)
     pid = (await ok(await api.post(f"{S}/policies", json=POLICY)))["id"]

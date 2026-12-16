@@ -217,7 +217,8 @@ def preview(t: C.Table, values: dict[str, float | None]) -> tuple[dict[str, dict
     cells: dict[str, dict] = {}
     checks: list[dict] = []
     for (r, col), cell in t.cells.items():
-        if cell.op in ("SUM", "PCT", "LTIFR"):
+        # a reference to another table's worked-out figure (a headcount total) is worked out too
+        if cell.op in ("SUM", "PCT", "LTIFR") or (cell.op == "REF" and cell.code in derived):
             v, _src, note, formula = derived[cell.code]
             cells[cell.code] = {"value": v, "note": note, "formula": formula}
             if cell.op == "PCT" and v is not None and v > 100 + 1e-9 and t.key != "A20":
