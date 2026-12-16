@@ -27,7 +27,7 @@ from app.core.deps import get_db
 from .. import models as M
 from .. import models_scope3 as S
 from ..access import EsgCtx, audit, require_esg
-from ..calc import diff_totals, pending_changes, run_calculation
+from ..calc import S3_ENGINES, diff_totals, pending_changes, run_calculation
 from ..common import site_map, user_names
 from ..flags import need_flag
 from ..formatting import num
@@ -110,7 +110,7 @@ async def overview(fy: str | None = None, ctx: EsgCtx = Depends(_dep(READ)), db:
     rel = (await relevance_by_fy(db, ctx.partition, [fy]))[fy]
     res = await _results(db, run, fy) if run else {}
     counts = {}
-    if run is not None and run.engineVersion == 2:
+    if run is not None and run.engineVersion in S3_ENGINES:
         counts = {c: n for c, n in (await db.execute(select(S.EsgScope3LineResult.category, func.count()).where(
             S.EsgScope3LineResult.runId == run.id, S.EsgScope3LineResult.fy == fy).group_by(S.EsgScope3LineResult.category))).all()}
     cats = []
@@ -125,7 +125,7 @@ async def overview(fy: str | None = None, ctx: EsgCtx = Depends(_dep(READ)), db:
     dq = res.get("S3_DQI_TOTAL")
     pend = await pending_changes(db, ctx.partition, [fy])
     return {"fy": fy, "fys": await _fys(db, ctx.partition), "closed": fy in await closed_fys(db, ctx.partition), "run": _run_out(run),
-            "lineItems": bool(run and run.engineVersion == 2), "categories": cats,
+            "lineItems": bool(run and run.engineVersion in S3_ENGINES), "categories": cats,
             "total": {"tco2e": tot.value if tot else None, "resultId": tot.id if tot else None, "note": tot.note if tot else None,
                       "dqi": dq.value if dq else None, "dqiResultId": dq.id if dq else None, "shares": _shares(res, "TOTAL")},
             "screened": sum(1 for c in cats if c["relevance"] != S.UNDECIDED), "relevant": sum(1 for c in cats if c["relevance"] == S.RELEVANT),
@@ -145,7 +145,7 @@ async def category(n: int, fy: str | None = None, ctx: EsgCtx = Depends(_dep(REA
     rel = (await relevance_by_fy(db, ctx.partition, [fy]))[fy].get(str(n)) or [S.UNDECIDED, None]
     res = await _results(db, run, fy) if run else {}
     lines = []
-    if run is not None and run.engineVersion == 2:
+    if run is not None and run.engineVersion in S3_ENGINES:
         lines = (await db.execute(select(S.EsgScope3LineResult).where(S.EsgScope3LineResult.runId == run.id, S.EsgScope3LineResult.fy == fy,
                                                                      S.EsgScope3LineResult.category == n))).scalars().all()
         lines = sorted(lines, key=lambda r: (r.tco2e is None, -(r.tco2e or 0), r.lineKey))
@@ -195,7 +195,7 @@ async def set_relevance(fy: str, n: int, body: RelevanceIn, ctx: EsgCtx = Depend
 async def hotspots(fy: str | None = None, ctx: EsgCtx = Depends(_dep(READ)), db: AsyncSession = Depends(get_db)):
     fy = await _fy(db, ctx.partition, fy)
     run = await _run(db, ctx.partition, fy)
-    if run is None or run.engineVersion != 2:
+    if run is None or run.engineVersion not in S3_ENGINES:
         return {"fy": fy, "run": _run_out(run), "suppliers": [], "materials": [], "upgrades": [], "total": None}
     rows = (await db.execute(select(S.EsgScope3LineResult).where(S.EsgScope3LineResult.runId == run.id, S.EsgScope3LineResult.fy == fy,
                                                                 S.EsgScope3LineResult.tco2e.is_not(None)))).scalars().all()

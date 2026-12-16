@@ -137,6 +137,9 @@ async def build_entries(db: AsyncSession, partition: str, records: list[M.EsgAct
                 continue
             if rec.plantId == r.plantId and _doc_ids(rec) & _doc_ids(r):
                 continue  # one bill split over months (or measures) of the same site is not evidence used twice
+            if (r.origin not in ("manual", "ocr") and r.sourceRef and rec.sourceRef == r.sourceRef and rec.plantId == r.plantId
+                    and rec.periodMonth == r.periodMonth):
+                continue  # one feed extract of a site-month (SafeOps360) backs each of that site-month's figures
             for key in ({e.sha256} | ({b} if (b := _bill_no(e)) else set())) & mine:
                 elsewhere.setdefault(key, _where(labels, rec))
         fields = ((r.aiFieldsJson or {}).get("fields") or {}) if r.aiAssisted or r.origin == "ocr" else {}

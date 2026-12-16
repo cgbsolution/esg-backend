@@ -30,7 +30,7 @@ from app.esg.access import audit
 from app.esg.connectors import mapping as MP
 from app.esg.connectors import service as S
 from app.esg.connectors.library import LIBRARY, sample_rows, to_csv
-from app.esg.models_connectors import (CONN_ACTIVE, TPL_DRAFT, TPL_PUBLISHED, EsgConnector, EsgConnectorRun, EsgMappingTemplate,
+from app.esg.models_connectors import (CONN_ACTIVE, TPL_DRAFT, TPL_PUBLISHED, TPL_RETIRED, EsgConnector, EsgConnectorRun, EsgMappingTemplate,
                                        EsgMappingTemplateVersion)
 from app.models.plant import Plant
 from app.models.user import User
@@ -39,6 +39,7 @@ from seed.tenants import Tenant
 SAMPLE_MONTH = date(2026, 6, 1)
 DEMO_FILE = "GRN_2026-06.csv"
 PLACEHOLDER_NOTE = "TODO: ERP plant codes 1000–1102 are placeholders. Replace them with the company's own plant codes."
+LIBRARY_UPDATE = "Pre-built template updated: BRSR social measures"
 
 
 def erp_plants(t: Tenant) -> dict[str, str]:
@@ -79,14 +80,17 @@ async def _templates(db: AsyncSession, t: Tenant, admin: User, lk: MP.Lookups, n
             db.add(tpl)
             await db.flush()
         out[key] = tpl
-        if await S.published(db, tpl.id) is not None:
+        pub = await S.published(db, tpl.id)
+        # the library moved on (WS6 added the HRMS social measures): a version the seed published is followed by the new one;
+        # a version the company made itself is left as it is
+        if pub is not None and (pub.note not in (PLACEHOLDER_NOTE, "As pre-built", LIBRARY_UPDATE) or pub.specJson == _spec(t, key)):
             continue
         v = (await db.execute(select(EsgMappingTemplateVersion).where(EsgMappingTemplateVersion.templateId == tpl.id)
                               .order_by(EsgMappingTemplateVersion.version.desc()).limit(1))).scalar_one_or_none()
         if v is None or v.status != TPL_DRAFT:
             v = EsgMappingTemplateVersion(partition=t.partition, templateId=tpl.id, version=(v.version + 1) if v else 1, status=TPL_DRAFT,
                                           specJson=_spec(t, key), createdById=admin.id, createdAt=now,
-                                          note=PLACEHOLDER_NOTE if key == "erp_fuel_grn" else "As pre-built")
+                                          note=LIBRARY_UPDATE if pub is not None else PLACEHOLDER_NOTE if key == "erp_fuel_grn" else "As pre-built")
             db.add(v)
             await db.flush()
         rows = _samples(t, key)
@@ -96,9 +100,12 @@ async def _templates(db: AsyncSession, t: Tenant, admin: User, lk: MP.Lookups, n
         if not res["ok"] or not res["summary"]["accepted"]:
             print(f"  {key}: sample rows not accepted, left as a draft: {res['problems'] or res['summary']['reasons']}")
             continue
+        if pub is not None:
+            pub.status = TPL_RETIRED
         v.status, v.publishedById, v.publishedAt = TPL_PUBLISHED, admin.id, now
         await audit(db, t.partition, admin, "TEMPLATE_PUBLISH", "EsgMappingTemplateVersion", v.id,
-                    {"template": tpl.name, "version": v.version, "preview": res["summary"], "seed": True})
+                    {"template": tpl.name, "version": v.version, "preview": res["summary"], "seed": True,
+                     **({"replaces": pub.version, "note": v.note} if pub is not None else {})})
     return out
 
 

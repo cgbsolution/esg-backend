@@ -27,6 +27,7 @@ _DIMENSIONS: dict[str, tuple[str, dict[str, float]]] = {
     "distance_pass": ("pkm", {"pkm": 1.0}),
     "distance_freight": ("tkm", {"tkm": 1.0}),
     "percent": ("%", {"%": 1.0}),
+    "flag": ("flag", {"flag": 1.0}),  # a yes / no answer: 1 yes, 0 no
 }
 
 # canonical unit of a metric -> dimension key
@@ -45,6 +46,7 @@ _CANONICAL_DIMENSION = {
     "pkm": "distance_pass",
     "tkm": "distance_freight",
     "%": "percent",
+    "flag": "flag",
 }
 
 

@@ -160,7 +160,9 @@ def category_of(code: str) -> int | None:
 async def lineage_extra(db: AsyncSession, run: M.EsgCalculationRun, x: M.EsgCalcResult) -> dict:
     """For a Scope 3 result of an engine 2 run: the library factors it used and its line items.
     For the Scope 3 total: what each category came to."""
-    if run.engineVersion != 2 or not (x.resultCode.startswith("GHG_S3_") or x.resultCode.startswith("S3_")):
+    from ..calc import S3_ENGINES
+
+    if run.engineVersion not in S3_ENGINES or not (x.resultCode.startswith("GHG_S3_") or x.resultCode.startswith("S3_")):
         return {}
     lib = (await db.execute(select(S.EsgFactor).where(S.EsgFactor.id.in_(x.factorIds or ["-"])))).scalars().all()
     out: dict = {"libraryFactors": [library_out(f) for f in sorted(lib, key=lambda f: (f.code, f.version))]}

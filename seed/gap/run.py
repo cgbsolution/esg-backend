@@ -15,12 +15,16 @@ from app.esg.models import EsgTenantSetting
 from app.esg.tenancy import tenant
 from seed import tenants
 
-from . import anomalies, brand, connectors, intake, scope3, suppliers
+from . import anomalies, brand, connectors, intake, scope3, social, suppliers
 
-STEPS = [brand, anomalies, intake, connectors, scope3, suppliers]
+STEPS = [brand, anomalies, intake, connectors, scope3, suppliers, social]
 
 
-async def main(slugs: list[str]) -> None:
+def _name(step) -> str:
+    return step.__name__.rsplit(".", 1)[-1]
+
+
+async def main(slugs: list[str], only: list[str] | None = None) -> None:
     for slug in slugs:
         t = tenants.load(slug)
         async with AsyncSessionLocal() as db:
@@ -28,18 +32,21 @@ async def main(slugs: list[str]) -> None:
                 print(f"{slug}: not loaded yet, run  python -m seed.esg_demo.generate --tenant {slug}")
                 continue
             for step in STEPS:
+                if only and _name(step) not in only:
+                    continue
                 with tenant(db, t.partition):
                     out = await step.seed(db, t)
                     await db.commit()
-                print(f"{slug:<10} {step.__name__.rsplit('.', 1)[-1]:<12} {out}")
+                print(f"{slug:<10} {_name(step):<12} {out}")
     await engine.dispose()
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--tenant", choices=tenants.SLUGS)
+    ap.add_argument("--only", nargs="+", choices=[_name(s) for s in STEPS], help="run these steps only (each is safe to run again)")
     a = ap.parse_args()
     host = urlparse(get_settings().async_database_url.replace("+asyncpg", "")).hostname
     if host not in ("127.0.0.1", "localhost", "::1") or not get_settings().is_local:
         sys.exit("Demo data is for this machine only.")
-    asyncio.run(main([a.tenant] if a.tenant else list(tenants.SLUGS)))
+    asyncio.run(main([a.tenant] if a.tenant else list(tenants.SLUGS), a.only))

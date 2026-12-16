@@ -13,6 +13,7 @@ disclosure for the instance writer (xbrl.py).
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 
 from sqlalchemy import bindparam, delete, select, text
@@ -23,7 +24,7 @@ from .catalog import CORE_ATTRIBUTES, RESULTS
 from .models import DisclosureMapping, EsgActivityRecord, EsgCalcResult, EsgCalculationRun, EsgNarrative, FrameworkDisclosure
 
 # (framework, code, title, section, principle, class, coreAttr, kind, [(resultCode, coverage)], xbrlElement)
-_D = [
+_BASE = [
     # ── BRSR Section A ──
     ("BRSR", "A.IV.18", "Employees and workers (including differently abled)", "A", None, "ESSENTIAL", None, "METRIC", [("HEADCOUNT_TOTAL", "FULL")], "TotalEmployeesAndWorkers"),
     ("BRSR", "A.IV.19", "Participation / inclusion / representation of women", "A", None, "ESSENTIAL", None, "METRIC", [("WOMEN_PCT", "FULL")], "PercentageOfWomenEmployeesAndWorkers"),
@@ -69,6 +70,8 @@ _D = [
     ("BRSR", "C.P6.L2", "Scope 3 emissions and intensity", "C", "P6", "LEADERSHIP", None, "METRIC", [("GHG_S3_TOTAL", "PARTIAL")], "TotalScope3Emissions"),
     ("BRSR", "C.P6.NARRATIVE", "Principle 6 — protecting and restoring the environment", "C", "P6", "ESSENTIAL", None, "NARRATIVE", [("NARR.P6", "FULL")], None),
     # ── P7 ──
+    ("BRSR", "C.P7.L1", "Public policy positions advocated by the entity", "C", "P7", "LEADERSHIP", None, "NARRATIVE",
+     [("NARR.P7.POLICY", "FULL")], None),
     ("BRSR", "C.P7.NARRATIVE", "Principle 7 — public and regulatory policy", "C", "P7", "ESSENTIAL", None, "NARRATIVE", [("NARR.P7", "FULL")], None),
     # ── P8 ──
     ("BRSR", "C.P8.E4", "Input material sourced from MSMEs / small producers and from within India", "C", "P8", "ESSENTIAL", 7, "METRIC",
@@ -130,6 +133,64 @@ _D = [
     ("ESRS_E1", "E1-6.53", "GHG intensity per net revenue", None, None, None, None, "METRIC", [("GHG_INTENSITY_REV", "FULL")], None),
     ("ESRS_E1", "E1-9", "Anticipated financial effects from physical risks", None, None, None, None, "NARRATIVE", [("NARR.CLIMATE", "PARTIAL")], None),
 ]
+
+
+def _with_social(base: list[tuple]) -> list[tuple]:
+    """Add the BRSR social and governance tables (WS6): a disclosure per table, mapped to every figure it shows.
+    A table answering a disclosure already listed adds its figures after the ones already mapped (so the BRSR Core
+    attributes keep theirs); the GRI disclosures each table answers are mapped the same way."""
+    from .social import catalog as SC
+
+    out = [list(d) for d in base]
+    index = {(d[0], d[1]): d for d in out}
+    for t in SC.TABLES:
+        codes = SC.report_codes(t)
+        key = ("BRSR", t.brsr)
+        if key in index:
+            d = index[key]
+            d[8] = list(d[8]) + [(c, "FULL") for c in codes if c not in {rc for rc, _ in d[8]}]
+            d[9] = d[9] or t.xbrl
+        else:
+            sec, pr = ("A", None) if t.principle == "A" else ("C", t.principle)
+            new = ["BRSR", t.brsr, SC.pick(t.title, "en"), sec, pr, t.indicator, None, "METRIC", [(c, "FULL") for c in codes], t.xbrl]
+            # before the principle's narrative (Section A: after its last table)
+            anchor = ("BRSR", "A.II.NARRATIVE") if t.principle == "A" else ("BRSR", f"C.{t.principle}.NARRATIVE")
+            at = next((i for i, d in enumerate(out) if (d[0], d[1]) == anchor), len(out))
+            out.insert(at, new)
+            index[key] = new
+        for g in t.gri:
+            gk = ("GRI", g)
+            if gk in index:
+                d = index[gk]
+                d[8] = list(d[8]) + [(c, "PARTIAL" if d[8] else "FULL") for c in codes if c not in {rc for rc, _ in d[8]}]
+            else:
+                new = ["GRI", g, SC.GRI_TITLES.get(g, g), None, None, None, None, "METRIC", [(c, "FULL") for c in codes], None]
+                last = max(i for i, d in enumerate(out) if d[0] == "GRI")
+                out.insert(last + 1, new)
+                index[gk] = new
+    # BRSR rows in question order within each principle: essential, leadership, then the narrative
+    slots = [i for i, d in enumerate(out) if d[0] == "BRSR"]
+    ordered = sorted((out[i] for i in slots), key=lambda d: _brsr_order(d[1]))
+    for i, d in zip(slots, ordered):
+        out[i] = d
+    return [tuple(d) for d in out]
+
+
+def _brsr_order(code: str) -> tuple:
+    parts = code.split(".")
+    sec = "ABC".index(parts[0])
+    if sec == 1:
+        return (sec, 0, 0, 0, "")
+    if parts[1] == "VC":
+        return (sec, 99, 0, 0, "")
+    pr = int(parts[1][1:]) if sec == 2 else 0
+    m = re.match(r"([EL]?)(\d+)([a-z]?)$", parts[-1])
+    if m is None:
+        return (sec, pr, 2, 0, "")
+    return (sec, pr, 1 if m.group(1) == "L" else 0, int(m.group(2)), m.group(3))
+
+
+_D = _with_social(_BASE)
 
 FRAMEWORK_LABELS = {
     "BRSR": "BRSR (SEBI)", "BRSR_CORE": "BRSR Core", "GRI": "GRI Standards", "SASB": "SASB — Apparel, Accessories & Footwear",

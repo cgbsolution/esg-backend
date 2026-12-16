@@ -11,6 +11,7 @@ from .. import models_connectors as C
 from .. import models_intake as I
 from .. import models_quality as Q
 from .. import models_scope3 as S3
+from .. import models_social as SO
 from .. import models_supplier as SP
 from . import add_columns, create_tables, step
 
@@ -151,3 +152,15 @@ async def supplier_portal(conn: AsyncConnection) -> None:
     await conn.execute(text("""UPDATE "SupplierResponse" r SET "reviewStatus" = CASE q.status WHEN 'REVIEWED' THEN 'ACCEPTED' ELSE 'PENDING' END,
                                       "enteredValue" = r."numericValue", "updatedAt" = r."answeredAt"
                                FROM "SupplierQuestionnaire" q WHERE q.id = r."questionnaireId" AND r."reviewStatus" IS NULL"""))
+
+
+@step("0008_social")
+async def social(conn: AsyncConnection) -> None:
+    """BRSR social and governance forms, the policy register and the SafeOps360 feed. An entry keeps
+    what its source said about it (the incidents behind a SafeOps360 figure); a restatement a feed
+    raises keeps the new figure's provenance and may name no approver (any restatement approver decides)."""
+    await create_tables(conn, SO.SOCIAL_TABLES)
+    await add_columns(conn, M.EsgActivityRecord, SO.RECORD_COLUMNS)
+    await add_columns(conn, M.EsgRestatement, SO.RESTATEMENT_COLUMNS)
+    await conn.execute(text('ALTER TABLE "EsgRestatement" ALTER COLUMN "approverId" DROP NOT NULL'))
+    await conn.execute(text('CREATE INDEX IF NOT EXISTS "ix_EsgRestatement_groupKey" ON "EsgRestatement" ("groupKey")'))

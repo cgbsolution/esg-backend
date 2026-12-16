@@ -31,7 +31,8 @@ from ..frameworks import seed_catalogue
 from ..models_quality import AN_OPEN, AN_OVERRIDDEN, REASON_CODES, EsgEntryAnomaly
 from ..quality import service as quality
 from ..quality.anomaly import BLOCK, RULES as ANOMALY_RULES, WARN
-from ..restate import carry_out
+from ..restate import carry_out, group_of
+from ..restate import reject as reject_restatements
 from ..tenancy import tenant_user_ids
 from ..units import UnitError, allowed_units, to_canonical
 
@@ -1178,10 +1179,24 @@ async def lineage(result_id: str, ctx: EsgCtx = Depends(require_esg(None)), db: 
             "sources": by_src,
             "records": sorted([rec_out(r, names, sites) for r in recs], key=lambda r: (r["periodMonth"], r["siteCode"] or "", r["metricCode"]))[:2000],
             "recordCount": len(recs),
+            # SafeOps360 (WS6): the incidents behind the safety figures, each a link back to it
+            "incidents": _incidents_of(recs, sites),
             "factors": [{"id": f.id, "factorCode": f.factorCode, "value": f.value, "unit": f.unit, "scope": f.scope, "citation": f.citation,
                          "set": {"id": s.id, "code": s.code, "version": s.version, "name": s.name, "effectiveFrom": s.effectiveFrom.isoformat(),
                                  "effectiveTo": s.effectiveTo.isoformat() if s.effectiveTo else None}} for f, s in facs],
             **extra}
+
+
+def _incidents_of(recs: list[M.EsgActivityRecord], sites: dict) -> list[dict]:
+    seen: dict[str, dict] = {}
+    for r in recs:
+        for i in (r.sourceDetailJson or {}).get("incidents") or []:
+            d = seen.setdefault(i["ref"], {**i, "site": sites.get(r.plantId, {}).get("code"), "month": r.periodMonth.isoformat(),
+                                           "recordIds": [], "metrics": []})
+            d["recordIds"].append(r.id)
+            if r.metricCode not in d["metrics"]:
+                d["metrics"].append(r.metricCode)
+    return sorted(seen.values(), key=lambda d: (d["month"], d["ref"]))[:500]
 
 
 # ── F5: restatement ─────────────────────────────────────────────────────────
@@ -1199,7 +1214,17 @@ def _restatement_out(x: M.EsgRestatement, names: dict, sites: dict) -> dict:
             "oldRecordId": x.oldRecordId, "newRecordId": x.newRecordId, "newValue": x.newValue, "newUnit": x.newUnit, "reason": x.reason,
             "requestedBy": names.get(x.requestedById), "requestedById": x.requestedById, "approver": names.get(x.approverId), "approverId": x.approverId,
             "status": x.status, "decidedAt": x.decidedAt.isoformat() if x.decidedAt else None, "decisionNote": x.decisionNote,
-            "diff": x.diffJson, "createdAt": x.createdAt.isoformat() if x.createdAt else None}
+            "diff": x.diffJson, "createdAt": x.createdAt.isoformat() if x.createdAt else None,
+            # None: anyone who may approve restatements, other than the requester (a request from a feed)
+            "anyApprover": x.approverId is None, "origin": x.origin, "groupKey": x.groupKey, "sourceDetail": x.sourceDetailJson}
+
+
+def _may_decide(x: M.EsgRestatement, ctx: EsgCtx) -> str | None:
+    if x.approverId is not None and x.approverId != ctx.user.id:
+        return "Only the named approver can decide this restatement"
+    if x.requestedById == ctx.user.id:
+        return "The requester cannot decide their own restatement"
+    return None
 
 
 @router.get("/restatements")
@@ -1278,13 +1303,14 @@ async def approve_restatement(rid: str, body: DecisionIn, ctx: EsgCtx = Depends(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Restatement not found")
     if x.status != "REQUESTED":
         raise HTTPException(status.HTTP_409_CONFLICT, f"Restatement is already {x.status.lower()}")
-    if x.approverId != ctx.user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the named approver can approve this restatement")
-    if x.requestedById == ctx.user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "The requester cannot approve their own restatement")
-    old = await db.get(M.EsgActivityRecord, x.oldRecordId)
-    if not old.isCurrent:
-        raise HTTPException(status.HTTP_409_CONFLICT, "The record has changed since this request")
+    if why := _may_decide(x, ctx):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, why)
+    for r in await group_of(db, ctx.partition, x):
+        if why := _may_decide(r, ctx):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"{why} (a figure requested with this one)")
+        old = await db.get(M.EsgActivityRecord, r.oldRecordId)
+        if not old.isCurrent:
+            raise HTTPException(status.HTTP_409_CONFLICT, "The record has changed since this request")
     out = await carry_out(db, ctx.partition, x, ctx.user, body.note)
     await db.commit()
     return {"ok": True, **out}
@@ -1295,12 +1321,11 @@ async def reject_restatement(rid: str, body: DecisionIn, ctx: EsgCtx = Depends(r
     x = await db.get(M.EsgRestatement, rid)
     if x is None or x.partition != ctx.partition or x.status != "REQUESTED":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Open restatement not found")
-    if x.approverId != ctx.user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the named approver can decide this restatement")
-    x.status, x.decidedAt, x.decisionNote = "REJECTED", _now(), body.note
-    await audit(db, ctx.partition, ctx.user, "RESTATEMENT_REJECT", "EsgRestatement", x.id, {"note": body.note})
+    if why := _may_decide(x, ctx):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, why)
+    rejected = await reject_restatements(db, ctx.partition, x, ctx.user, body.note)
     await db.commit()
-    return {"ok": True}
+    return {"ok": True, "rejected": rejected}
 
 
 # ── F6: factor library ──────────────────────────────────────────────────────

@@ -217,7 +217,7 @@ async def test_overview_lists_all_15_categories_with_relevance_methods_and_dqi(a
     await as_(api, LEAD)
     o = await overview(api)
     assert [c["n"] for c in o["categories"]] == list(range(1, 16))
-    assert o["lineItems"] and o["run"]["engineVersion"] == 2 and o["screened"] == 14 and o["relevant"] == 9
+    assert o["lineItems"] and o["run"]["engineVersion"] in (2, 4) and o["screened"] == 14 and o["relevant"] == 9
     cats = {c["n"]: c for c in o["categories"]}
     assert cats[8]["relevance"] == "NOT_RELEVANT" and cats[8]["justification"] and cats[8]["tco2e"] is None
     assert cats[2]["relevance"] == "RELEVANT" and cats[2]["tco2e"] is None and "no data" in cats[2]["note"]
@@ -341,7 +341,7 @@ async def test_switched_off(api):
     assert (await api.get(f"{S3}/overview")).status_code == 404
     out = await run(api)
     runs = await ok(await api.get("/api/esg/calc/runs"))
-    assert next(r for r in runs if r["id"] == out["runId"])["engineVersion"] == 1
+    assert next(r for r in runs if r["id"] == out["runId"])["engineVersion"] in (1, 3)  # 3 when the social flag is on
     v = await ok(await api.post(f"/api/esg/calc/runs/{out['runId']}/verify"))
     assert v["reproducible"]
     old = await ok(await api.get("/api/esg/scope3", params={"fy": FY}))

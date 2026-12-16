@@ -16,7 +16,12 @@ from app.models.user import User
 from .catalog import METRIC_BY_CODE, RESULTS
 from .formatting import month
 from .models import EsgActivityRecord, EsgCalculationRun, EsgSiteProfile
-from .models_quality import REASON_CODES as APPROVAL_REASONS
+from .models_quality import REASON_CODES
+
+# What a person may choose, plus the reasons only a rule records
+APPROVAL_REASONS = {**REASON_CODES, "SAFEOPS360_APPROVED": "Unchanged from the SafeOps360 approved state"}
+# Pseudo-users that file or approve entries
+BOT_NAMES = {"safeops360": "SafeOps360 (feed)", "rule:safeops360": "Rule: unchanged from SafeOps360 approved state"}
 
 
 def parse_month(s: str) -> date:
@@ -44,6 +49,7 @@ async def user_names(db: AsyncSession, ids: set[str | None]) -> dict[str, str]:
     if not ids:
         return {}
     out = {u: n for u, n in (await db.execute(select(User.id, User.name).where(User.id.in_(ids)))).all()}
+    out.update({i: BOT_NAMES[i] for i in ids if i in BOT_NAMES})
     bots = {i.split(":", 1)[1]: i for i in ids if i.startswith("connector:")}
     if bots:
         from .models_connectors import EsgConnector
@@ -76,7 +82,7 @@ def rec_out(r: EsgActivityRecord, names: dict[str, str] | None = None, sites: di
         "checkerId": r.checkerId, "checkerName": names.get(r.checkerId), "status": r.status, "aiAssisted": r.aiAssisted,
         "aiFields": r.aiFieldsJson, "evidenceIds": r.evidenceIds or [], "comment": r.comment, "reviewComment": r.reviewComment,
         "version": r.version, "supersedesId": r.supersedesId, "isCurrent": r.isCurrent, "restatementId": r.restatementId,
-        "origin": r.origin, "approvalReasonCode": r.approvalReasonCode,
+        "origin": r.origin, "approvalReasonCode": r.approvalReasonCode, "sourceDetail": r.sourceDetailJson,
         "approvalReason": APPROVAL_REASONS.get(r.approvalReasonCode or ""), "approvalJustification": r.approvalJustification,
         "createdAt": r.createdAt.isoformat() if r.createdAt else None,
         "submittedAt": r.submittedAt.isoformat() if r.submittedAt else None,

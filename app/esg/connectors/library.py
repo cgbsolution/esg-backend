@@ -73,8 +73,11 @@ LIBRARY: dict[str, dict] = {
         "family": "HRMS",
         "kind": "excel_template",
         "description": "One row per location, date and measure: headcount by gender, age and category, exits, wages and training "
-                       "hours. New hires, benefits coverage, parental leave and wages against the minimum wage are read and left "
-                       "out until the social forms (WS7) add those measures.",
+                       "hours, and the BRSR social figures HR keeps (differently abled staff, turnover, well-being and retirement "
+                       "benefits, parental leave, training and reviews, minimum wage, median remuneration), each named as the "
+                       "social form names it. Annual figures are dated at the year end; they are added up across locations, as "
+                       "the form adds them up. New hires and the generic 'benefits coverage' and 'parental leave taken' rows are "
+                       "read and left out: the BRSR asks for them split, under the named measures.",
         "spec": {
             "columns": {"site": "Location", "date": "As of", "value": "Value", "unit": None, "metric": ["Measure"]},
             "metric": {"by": "map", "map": {
@@ -117,6 +120,30 @@ LIBRARY: dict[str, dict] = {
 }
 
 
+# BRSR social tables HR keeps, from the social catalogue (WS6): the measure is the form's own name for the cell.
+HRMS_SOCIAL_TABLES = ("A18A", "A18B", "A20", "P3E1A", "P3E1B", "P3E2", "P3E5", "P3E8", "P3E9", "P5E2", "P5E3A", "P5E3B")
+
+
+def _hrms_social() -> None:
+    from app.esg.social.catalog import INPUTS, pick
+
+    spec = LIBRARY["hrms_workforce"]["spec"]
+    mapped = {v for v in spec["metric"]["map"].values() if v}
+    for i in INPUTS.values():
+        if i.table in HRMS_SOCIAL_TABLES and i.code not in mapped:
+            spec["metric"]["map"][pick(i.name, "en")] = i.code
+            if i.agg == "LAST":  # a rate, a median, a yes / no: the latest row of the year
+                spec["aggregateBy"][i.code] = "last"
+
+
+_hrms_social()
+
+
+def hrms_measure(code: str) -> str:
+    """The HRMS template's measure name for a metric."""
+    return next(k for k, v in LIBRARY["hrms_workforce"]["spec"]["metric"]["map"].items() if v == code)
+
+
 def sample_rows(key: str, site_codes: list[str], month: date) -> list[dict]:
     """A few rows in the template's own layout, with the company's site codes, to try a template on."""
     d = lambda day: date(month.year, month.month, day).strftime("%d.%m.%Y")  # noqa: E731
@@ -136,7 +163,7 @@ def sample_rows(key: str, site_codes: list[str], month: date) -> list[dict]:
         as_of = date(month.year, month.month, 1).isoformat()
         return [{"Location": codes[0], "As of": as_of, "Measure": m, "Value": v} for m, v in
                 (("Permanent employees - male", "120"), ("Permanent employees - female", "310"), ("Training hours", "1460"),
-                 ("New hires - female", "18"))]
+                 ("New hires - female", "18"), (hrms_measure("S_P3E8_EMP_F_HS"), "296"))]
     if key == "meter_interval":
         return [{"meter": "METER-NO", "start": f"{month:%Y-%m}-01T{h:02d}:00:00+05:30", "end": f"{month:%Y-%m}-01T{h + 1:02d}:00:00+05:30",
                  "value": f"{410 + 7 * h}", "unit": "kWh"} for h in range(3)]

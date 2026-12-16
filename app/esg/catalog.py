@@ -300,3 +300,18 @@ def _scope3_codes() -> None:
 
 
 _scope3_codes()
+
+
+def _social_codes() -> None:
+    """The BRSR social and governance forms (WS6): their new metrics and every figure they show."""
+    from .social.catalog import metric_rows, result_codes
+
+    for m in metric_rows():
+        if m["code"] not in METRIC_BY_CODE:
+            METRICS.append(m)
+            METRIC_BY_CODE[m["code"]] = m
+    for k, v in result_codes().items():
+        RESULTS.setdefault(k, v)
+
+
+_social_codes()

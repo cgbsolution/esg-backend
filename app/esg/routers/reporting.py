@@ -24,6 +24,8 @@ from ..common import result_label, user_names
 from ..formatting import num
 from ..frameworks import FRAMEWORK_LABELS, NARRATIVE_SLOTS, framework_view, runs_for_fys
 from ..units import fmt_inr
+from ..social import catalog as SC
+from ..social.policies import policy_matrix
 from ..xbrl import build_instance
 
 # result rows without the large lineage arrays
@@ -104,14 +106,22 @@ async def _fy_locked(db, partition, fy) -> bool:
 
 
 @router.get("/brsr")
-async def brsr(fy: str | None = None, ctx: EsgCtx = Depends(require_esg(None)), db: AsyncSession = Depends(get_db)):
+async def brsr(fy: str | None = None, lang: str | None = None, ctx: EsgCtx = Depends(require_esg(None)), db: AsyncSession = Depends(get_db)):
     v = await framework(framework="BRSR", fy=fy, ctx=ctx, db=db)
     core = await brsr_core(fy=v["fys"][-1], ctx=ctx, db=db)
+    social = bool(ctx.flags.get("ff_social"))
     sections = {}
     for r in v["rows"]:
+        # a social table (WS6) is shown as the BRSR lays it out; its cells are figures of the row, by result code
+        t = SC.TABLE_BY_BRSR.get(r["code"]) if social else None
+        if t is not None:
+            r["table"] = SC.layout(t, lang if lang in SC.LANGS else "en")
         key = r["section"] if r["section"] != "C" else f"C.{r['principle']}"
         sections.setdefault(key, []).append(r)
-    return {**v, "sections": sections, "core": core, "fyLocked": await _fy_locked(db, ctx.partition, v["fys"][-1])}
+    out = {**v, "sections": sections, "core": core, "fyLocked": await _fy_locked(db, ctx.partition, v["fys"][-1])}
+    if social:
+        out["policyMatrix"] = await policy_matrix(db, ctx.partition, v["fys"][-1])
+    return out
 
 
 @router.get("/brsr/core")
@@ -199,6 +209,10 @@ async def approve_narrative(nid: str, ctx: EsgCtx = Depends(require_esg("ESG.REP
 def _fmt(v, unit):
     if v is None:
         return "Cannot be computed"
+    if unit == "flag":
+        return "Yes" if v else "No"
+    if unit == "%":
+        return f"{num(v, 2, trim=False)}%"
     if unit == "INR":
         return fmt_inr(v)
     if abs(v) >= 1000:
@@ -219,6 +233,44 @@ async def export_pdf(fy: str | None = None, ctx: EsgCtx = Depends(require_esg("E
 
     def t(s: str) -> str:
         return (s or "").replace("—", "-").replace("–", "-").replace("₹", "Rs ").replace("×", "x").replace("÷", "/").replace("≥", ">=").encode("latin-1", "replace").decode("latin-1")
+
+    def grid(title: str, head: list[str], rows: list[list[str]], first: float = 70.0) -> None:
+        """A BRSR table: the first column for the row label, the rest shared out."""
+        width = pdf.w - pdf.l_margin - pdf.r_margin
+        rest = (width - first) / max(1, len(head) - 1)
+        pdf.set_font(font, "I", 7.5)
+        pdf.cell(0, 4.5, t(title), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font(font, "B", 6.5)
+        h = 4.2
+        y0 = pdf.get_y()
+        x = pdf.l_margin
+        lines = max(1, *[len(pdf.multi_cell(first if i == 0 else rest, 3.2, t(c), dry_run=True, output="LINES")) for i, c in enumerate(head)])
+        for i, c in enumerate(head):
+            w = first if i == 0 else rest
+            pdf.set_xy(x, y0)
+            pdf.multi_cell(w, 3.2, t(c), border=0)
+            x += w
+        pdf.set_xy(pdf.l_margin, y0 + lines * 3.2 + 0.6)
+        pdf.set_font(font, "", 7)
+        for row in rows:
+            for i, c in enumerate(row):
+                pdf.cell(first if i == 0 else rest, h, t(c), border="T", align="L" if i == 0 else "R")
+            pdf.ln(h)
+        pdf.ln(1.5)
+
+    def table_rows(r: dict, fy_: str) -> tuple[list[str], list[list[str]]]:
+        tab = r["table"]
+        by = {f["resultCode"]: (f["byFy"] or {}).get(fy_) for f in r["figures"] if f["kind"] == "METRIC"}
+        head = [""] + [c["label"] for c in tab["cols"]]
+        rows = []
+        for row in tab["rows"]:
+            line = [row["label"]]
+            for c in tab["cols"]:
+                cell = row["cells"].get(c["key"])
+                fig = by.get(cell["code"]) if cell else None
+                line.append("" if cell is None else "-" if not fig or not fig["computable"] else _fmt(fig["value"], fig["unit"]).replace(" count", ""))
+            rows.append(line)
+        return head, rows
 
     pdf.set_font(font, "B", 16)
     pdf.cell(0, 10, t(f"Business Responsibility & Sustainability Report - {ctx.setting.companyName}"), new_x="LMARGIN", new_y="NEXT")
@@ -247,12 +299,28 @@ async def export_pdf(fy: str | None = None, ctx: EsgCtx = Depends(require_esg("E
         else:
             title = f"Section C - Principle {key.split('.', 1)[1].lstrip('P')}"
         pdf.cell(0, 8, t(title), new_x="LMARGIN", new_y="NEXT")
+        if key == "B" and data.get("policyMatrix"):
+            pm = data["policyMatrix"]
+            grid(f"Policy and management processes, from the policy register ({pm['fy']})", ["Disclosure question", *pm["principles"]],
+                 [[f"{row['key']}. {row['label']}", *[row["cells"][p]["value"] for p in pm["principles"]]] for row in pm["rows"]], first=110.0)
         for r in data["sections"][key]:
             pdf.set_font(font, "B", 9)
             pdf.multi_cell(0, 5, t(f"{r['code']}  {r['title']}  [{r['indicatorClass'] or ''}{' | Core ' + str(r['coreAttribute']) if r['isCore'] else ''}]"),
                            new_x="LMARGIN", new_y="NEXT")
             pdf.set_font(font, "", 8)
+            shown: set[str] = set()
+            if r.get("table"):
+                for y in reversed(fys[-2:]):
+                    head, rows = table_rows(r, y)
+                    grid(f"{r['table']['title']} - {y}", head, rows)
+                shown = {c["code"] for row in r["table"]["rows"] for c in row["cells"].values()}
+                if r["table"].get("note"):
+                    pdf.set_font(font, "I", 7)
+                    pdf.multi_cell(0, 4, t("   " + r["table"]["note"]), new_x="LMARGIN", new_y="NEXT")
+                    pdf.set_font(font, "", 8)
             for f in r["figures"]:
+                if f["resultCode"] in shown:
+                    continue
                 if f["kind"] == "NARRATIVE":
                     txt = (f["byFy"].get(fys[-1]) or {}).get("text") or "(narrative not yet approved)"
                     pdf.multi_cell(0, 4.5, t("   " + txt), new_x="LMARGIN", new_y="NEXT")

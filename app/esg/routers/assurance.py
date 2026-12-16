@@ -40,7 +40,7 @@ from ..calc import RestatementRequired, run_calculation
 from ..catalog import METRIC_BY_CODE, METRICS, RESULTS
 from ..common import result_label, site_map, user_names
 from ..frameworks import NARRATIVE_SLOTS
-from ..models_quality import REASON_CODES
+from ..common import APPROVAL_REASONS
 from ..tenancy import tenant_user_ids
 from ..units import UnitError, allowed_units, to_canonical
 from ..xbrl import _element_map, element_name
@@ -384,7 +384,7 @@ async def assessor_evidence(engagementId: str, resultId: str, ctx: EsgCtx = Depe
     # values approved despite a blocking anomaly flag, with the reviewer's reason
     overrides = sorted([{"recordId": r.id, "periodMonth": _iso(r.periodMonth), "siteName": sites.get(r.plantId, {}).get("name"),
                          "metricName": METRIC_BY_CODE.get(r.metricCode, {}).get("name"), "value": r.value, "unit": r.unit,
-                         "reasonCode": r.approvalReasonCode, "reason": REASON_CODES.get(r.approvalReasonCode),
+                         "reasonCode": r.approvalReasonCode, "reason": APPROVAL_REASONS.get(r.approvalReasonCode or ""),
                          "justification": r.approvalJustification} for r in recs.values() if r.approvalReasonCode],
                        key=lambda o: (o["periodMonth"] or "", o["siteName"] or ""))
     return {"resultId": x.id, "resultCode": x.resultCode, "label": result_label(x.resultCode), "fy": x.fy,

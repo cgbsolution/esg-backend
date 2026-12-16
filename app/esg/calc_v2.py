@@ -48,7 +48,7 @@ def _lines(value, prefix: str):
 
 
 def extras_hash(h: str, inp: Inputs) -> str:
-    x = hashlib.sha256(f"engine2|{h}\n".encode())
+    x = hashlib.sha256(f"engine{inp.engine}|{h}\n".encode())
     for line in _lines(inp.extras, "x"):
         x.update(line.encode() + b"\n")
     return x.hexdigest()

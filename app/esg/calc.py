@@ -94,8 +94,18 @@ class Inputs:
     overrides: list[Override]
     site_types: dict[str, str]
     fys: list[str]
-    engine: int = 1
-    extras: dict = field(default_factory=dict)  # engine 2 only: plain JSON, hashed line by line
+    engine: int = 1  # see ENGINES
+    extras: dict = field(default_factory=dict)  # engine 2+: plain JSON, hashed line by line
+
+
+# Engine versions. 1 is the base engine; the others add to it and leave its results alone.
+ENGINES = {1: "base", 2: "base + Scope 3 by line item", 3: "base + BRSR social tables", 4: "base + Scope 3 by line item + BRSR social tables"}
+S3_ENGINES = (2, 4)  # runs that keep Scope 3 line items
+SOCIAL_ENGINES = (3, 4)
+
+
+def engine_for(s3: bool, social: bool) -> int:
+    return {(False, False): 1, (True, False): 2, (False, True): 3, (True, True): 4}[(s3, social)]
 
 
 def resolve_set(sets: list[FSet], month: date) -> FSet | None:
@@ -552,11 +562,15 @@ def compute_inputs(inp: Inputs) -> list[Result]:
     """Run the engine version the inputs ask for."""
     months = {fy: months_between(*fy_bounds(fy)) for fy in inp.fys}
     base = compute(inp.records, inp.sets, inp.site_types, inp.fys, inp.overrides, months)
-    if inp.engine == 1:
-        return base
-    from .calc_v2 import extend
+    if inp.engine in S3_ENGINES:
+        from .calc_v2 import extend
 
-    return extend(inp, base)
+        base = extend(inp, base)
+    if inp.engine in SOCIAL_ENGINES:
+        from .social.engine import extend as social
+
+        base = social(inp, base)
+    return base
 
 
 def hash_inputs(inp: Inputs) -> str:
@@ -618,8 +632,8 @@ async def site_types(db: AsyncSession, partition: str) -> dict[str, str]:
 
 
 async def gather(db: AsyncSession, partition: str, fys: list[str], draft_set: FSet | None = None, s3_change: dict | None = None) -> Inputs:
-    """The inputs a run started now would use. With Scope 3 by line item switched on for the
-    company, that is engine version 2 with its extra inputs."""
+    """The inputs a run started now would use. Scope 3 by line item and the BRSR social tables,
+    when switched on for the company, choose the engine version (``ENGINES``) and add their inputs."""
     sets = await load_sets(db, partition, draft_set)
     recs = await load_records(db, partition, min(fy_bounds(f)[0] for f in fys), max(fy_bounds(f)[1] for f in fys))
     overrides: list[Override] = []
@@ -628,11 +642,16 @@ async def gather(db: AsyncSession, partition: str, fys: list[str], draft_set: FS
     inp = Inputs(records=recs, sets=sets, overrides=overrides, site_types=await site_types(db, partition), fys=fys)
     from .flags import load_flags
 
-    if (await load_flags(db, partition)).get("ff_scope3_v2"):
+    flags = await load_flags(db, partition)
+    if flags.get("ff_scope3_v2"):
         from .scope3.service import extras
 
-        inp.engine = 2
-        inp.extras = {"s3": await extras(db, partition, fys, overrides, s3_change)}
+        inp.extras["s3"] = await extras(db, partition, fys, overrides, s3_change)
+    if flags.get("ff_social"):
+        from .social.engine import extras as social_extras
+
+        inp.extras["social"] = social_extras()
+    inp.engine = engine_for("s3" in inp.extras, "social" in inp.extras)
     return inp
 
 
@@ -696,7 +715,7 @@ async def run_calculation(db: AsyncSession, partition: str, fys: list[str], user
                  factorIds=r.factors) for r in results]
     for i in range(0, len(rows), 2000):
         await db.execute(insert(EsgCalcResult), rows[i:i + 2000])
-    if inp.engine == 2:
+    if inp.engine in S3_ENGINES:
         from .scope3.service import persist_lines
 
         await persist_lines(db, run, inp)

@@ -193,6 +193,8 @@ class EsgActivityRecord(TenantScoped, Base, IdMixin):
     # Set when a reviewer approved the value despite a blocking anomaly; shown in lineage and to the assessor.
     approvalReasonCode: Mapped[str | None] = mapped_column(String)
     approvalJustification: Mapped[str | None] = mapped_column(Text)
+    # What the source said about the figure, beyond its reference: for SafeOps360, the incidents behind it
+    sourceDetailJson: Mapped[dict | None] = mapped_column(JSON)
     createdAt: Mapped[datetime] = _ts()
     submittedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reviewedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -424,13 +426,20 @@ class EsgRestatement(TenantScoped, Base, IdMixin, TimestampMixin):
     newRecordId: Mapped[str | None] = mapped_column(String)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     requestedById: Mapped[str] = mapped_column(String, nullable=False)
-    approverId: Mapped[str] = mapped_column(String, nullable=False)
+    approverId: Mapped[str | None] = mapped_column(String)  # None: any restatement approver (a request a feed raised)
     status: Mapped[str] = mapped_column(String, nullable=False, default="REQUESTED")
     decidedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decisionNote: Mapped[str | None] = mapped_column(Text)
     beforeRunId: Mapped[str | None] = mapped_column(String)
     afterRunId: Mapped[str | None] = mapped_column(String)
     diffJson: Mapped[dict | None] = mapped_column(JSON)
+    # A request a feed raised (SafeOps360) carries the provenance of the new figure, which the
+    # restated entry keeps; requests raised together are decided together (``groupKey``).
+    origin: Mapped[str | None] = mapped_column(String)
+    sourceRef: Mapped[str | None] = mapped_column(String)
+    sourceDetailJson: Mapped[dict | None] = mapped_column(JSON)
+    rawPayloadHash: Mapped[str | None] = mapped_column(String)
+    groupKey: Mapped[str | None] = mapped_column(String, index=True)
 
 
 class EsgAuditLog(TenantScoped, Base, IdMixin):

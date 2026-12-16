@@ -42,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.esg import models as M
 from app.esg import models_scope3 as S
 from app.esg.access import audit
-from app.esg.calc import pending_changes, run_calculation
+from app.esg.calc import S3_ENGINES, pending_changes, run_calculation
 from app.esg.common import latest_run
 from app.models.user import User
 from seed.tenants import Tenant
@@ -241,7 +241,7 @@ async def _batch(db: AsyncSession, t: Tenant, proc: User, lead: User, now: datet
 
 async def _restate(db: AsyncSession, t: Tenant, lead: User) -> str | None:
     run = await latest_run(db, t.partition)
-    if run is not None and run.engineVersion == 2 and not await pending_changes(db, t.partition):
+    if run is not None and run.engineVersion in S3_ENGINES and not await pending_changes(db, t.partition):
         return None
     fys = sorted({f for (f,) in (await db.execute(select(M.EsgReportingPeriod.fy).where(M.EsgReportingPeriod.partition == t.partition))).all()})
     reason = ("Scope 3 is now calculated line by line with the GHG Protocol method ladder (engine 2), and category 1 for "

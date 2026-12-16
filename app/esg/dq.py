@@ -55,6 +55,9 @@ RULES = {
     "DQ.RESTATEMENT": (SEV_INFO, "Restated locked period", "{metric} at {site}, {month} was restated after lock: {reason} (approved by {approver})."),
     "DQ.SUPPLIER_CONTRADICTION": (SEV_WARN, "Supplier answer contradicts audit", "{partner}: questionnaire answer to {question} contradicts the site audit finding — {note}"),
     "DQ.DENOMINATOR_MISSING": (SEV_BLOCKER, "Denominator missing", "Manhours not reported for {site}, {month}: LTIFR cannot be computed for this month (it is not shown as 0)."),
+    "DQ.SAFEOPS360_UNAVAILABLE": (SEV_BLOCKER, "SafeOps360 unavailable",
+                                  "SafeOps360 could not be reached for {month} (last tried {at}): the safety figures are not confirmed. "
+                                  "Sync again before closing the month — the last figures received are not used as if they were current."),
     "DQ.AI_LOW_CONFIDENCE": (SEV_WARN, "Low-confidence AI extraction", "{metric} at {site}, {month}: AI-extracted field '{field}' has confidence {conf} and was not corrected by a person."),
 }
 
@@ -242,6 +245,16 @@ async def run_dq(db: AsyncSession, partition: str, months: list[date], site_name
     for resp, q, p in rows:
         add("DQ.SUPPLIER_CONTRADICTION", qual=resp.id, detail={"partnerId": p.id, "questionnaireId": q.id},
             partner=p.name, question=resp.questionCode, note=resp.contradictionNote or "")
+
+    # SafeOps360: a month whose last attempt to reach it failed is not closed on figures it could not confirm
+    from .formatting import stamp
+    from .models_social import MONTH_UNAVAILABLE, EsgSafeOpsMonth
+
+    for sm in (await db.execute(select(EsgSafeOpsMonth).where(
+            EsgSafeOpsMonth.partition == partition, EsgSafeOpsMonth.periodMonth.in_(months),
+            EsgSafeOpsMonth.status == MONTH_UNAVAILABLE))).scalars():
+        add("DQ.SAFEOPS360_UNAVAILABLE", period=sm.periodMonth, detail={"error": sm.error, "syncId": sm.lastSyncId},
+            month=_m(sm.periodMonth), at=stamp(sm.lastAttemptAt) if sm.lastAttemptAt else "never")
 
     # upsert
     existing = {i.fingerprint: i for i in (await db.execute(select(EsgDataQualityIssue).where(
