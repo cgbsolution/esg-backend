@@ -240,7 +240,8 @@ async def test_a_failed_run_tells_the_lead_and_keeps_secrets_out(api, monkeypatc
     r = await api.post(f"/api/esg/connectors/{c['id']}/run")
     assert r.status_code == 200 and r.json()["trigger"] == "MANUAL"
     run = (await api.get(f"/api/esg/connectors/{c['id']}/runs/{r.json()['id']}")).json()
-    assert run["status"] == "FAILED" and run["attempt"] == 1 and "ESG_CONN_ERP_SFTP_HOST_KEY" in run["error"]
+    assert run["status"] == "FAILED" and run["attempt"] == 1 and "server host key" in run["error"] and "ERP_SFTP" in run["error"]
+    assert "ESG_" not in run["error"]  # the server's variable names stay off the screen
     lead = (await api.db.execute(select(User).where(User.email == LEAD))).scalar_one()
     note = (await api.db.execute(select(EsgNotification).where(EsgNotification.userId == lead.id, EsgNotification.kind == "CONNECTOR_FAILED"))).scalars().all()
     assert len(note) == 1 and note[0].href == f"/connectors/{c['id']}?run={run['id']}"

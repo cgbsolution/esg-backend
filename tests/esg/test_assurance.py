@@ -92,7 +92,10 @@ def test_assessor_core_for_locked_engagement(c):
     ev = get(c, ASSESSOR, "/assessor/evidence", params={"engagementId": e["id"], "resultId": f["resultId"]})
     assert ev.status_code == 200, ev.text
     assert ev.json()["evidence"], "grid-electricity bills are attached to locked records"
-    dl = get(c, ASSESSOR, f"/evidence/{ev.json()['evidence'][0]['id']}/download")
+    first = ev.json()["evidence"][0]
+    if not ev.json()["canDownload"]:  # off unless the company allows assessor downloads
+        assert get(c, ASSESSOR, f"/evidence/{first['id']}/download").status_code == 403
+    dl = get(c, ASSESSOR, f"/evidence/{first['id']}/view")
     assert dl.status_code == 200 and dl.content[:4] == b"%PDF"
 
 
@@ -135,6 +138,7 @@ def test_assessor_never_sees_unlocked_periods(c):
         ev_rec = next((x for x in recs if x["evidenceIds"]), None)
         if ev_rec:
             assert get(c, ASSESSOR, f"/evidence/{ev_rec['evidenceIds'][0]}/download").status_code == 403
+            assert get(c, ASSESSOR, f"/evidence/{ev_rec['evidenceIds'][0]}/view").status_code == 403
         # ESG.READ-only surfaces
         for path in ("/close-readiness", "/records", "/calc/results", "/periods", "/dq/issues", "/restatements",
                      f"/narratives?fy={UNLOCKED_FY}", "/scope3", "/dashboard/board"):

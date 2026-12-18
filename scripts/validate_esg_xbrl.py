@@ -1,7 +1,7 @@
 """Validate the BRSR XBRL export with Arelle (F7 / verification gate).
 
 Logs in to the running ESG API, downloads the instance
-(GET /api/esg/brsr/export.xbrl) and its schema (GET /api/esg/brsr/esg-brsr-demo.xsd)
+(GET /api/esg/brsr/export.xbrl) and its schema (GET /api/esg/brsr/brsr-portal.xsd)
 into a temp folder, runs Arelle's XBRL 2.1 validation on the instance and
 writes the full validator output to the evidence file.
 
@@ -59,7 +59,7 @@ def main() -> int:
         fyq = quote(a.fy)
         inst = c.get(f"/api/esg/brsr/export.xbrl?fy={fyq}", headers=h)
         inst.raise_for_status()
-        xsd = c.get(f"/api/esg/brsr/esg-brsr-demo.xsd?fy={fyq}", headers=h)
+        xsd = c.get(f"/api/esg/brsr/brsr-portal.xsd?fy={fyq}", headers=h)
         xsd.raise_for_status()
     version = inst.headers.get("X-Xbrl-Taxonomy-Version", "(header missing)")
 
@@ -67,7 +67,7 @@ def main() -> int:
     inst_path = os.path.join(tmp, "instance.xml")
     with open(inst_path, "wb") as fh:
         fh.write(inst.content)
-    with open(os.path.join(tmp, "esg-brsr-demo.xsd"), "wb") as fh:
+    with open(os.path.join(tmp, "brsr-portal.xsd"), "wb") as fh:
         fh.write(xsd.content)
 
     cmd = [a.arelle, "--file", inst_path, "--validate", "--internetConnectivity", "offline", "--logLevel", "info"]
@@ -87,7 +87,7 @@ def main() -> int:
         f"Reporting FY:        {a.fy}",
         f"Taxonomy version:    {version}",
         "Taxonomy note:       the official SEBI BRSR taxonomy is NOT bundled; the instance references the",
-        "                     catalogue-generated schema esg-brsr-demo.xsd (see app/esg/xbrl.py).",
+        "                     catalogue-generated schema brsr-portal.xsd (see app/esg/xbrl.py).",
         f"Instance bytes:      {len(inst.content)}  contexts: {len(contexts)} ({', '.join(contexts)})  facts: {facts}",
         f"Validator:           Arelle ({a.arelle})",
         f"Command:             {' '.join(cmd)}",

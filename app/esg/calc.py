@@ -26,6 +26,7 @@ from app.services import frequency_rates
 
 from .access import fy_bounds, fy_of, months_between
 from .catalog import RESULTS
+from .formatting import count as _count
 from .models import (
     FACTOR_PUBLISHED,
     REC_APPROVED,
@@ -107,14 +108,47 @@ class Inputs:
     extras: dict = field(default_factory=dict)  # engine 2+: plain JSON, hashed line by line
 
 
-# Engine versions. 1 is the base engine; the others add to it and leave its results alone.
-ENGINES = {1: "base", 2: "base + Scope 3 by line item", 3: "base + BRSR social tables", 4: "base + Scope 3 by line item + BRSR social tables"}
-S3_ENGINES = (2, 4)  # runs that keep Scope 3 line items
-SOCIAL_ENGINES = (3, 4)
+# Engine versions. 1 is the base engine; the others add to it and leave its results alone. Versions 5-8 are
+# 1-4 with the BRSR Core breakdowns (waste by category and route, Scope 1 by gas, water discharge by destination
+# and treatment, renewable electricity share, intensity per piece). Runs keep the version they were made with,
+# so a run made before the breakdowns still verifies exactly.
+ENGINES = {1: "base", 2: "base + Scope 3 by line item", 3: "base + BRSR social tables", 4: "base + Scope 3 by line item + BRSR social tables",
+           5: "base + BRSR Core breakdowns", 6: "base + BRSR Core breakdowns + Scope 3 by line item",
+           7: "base + BRSR Core breakdowns + BRSR social tables", 8: "base + BRSR Core breakdowns + Scope 3 by line item + BRSR social tables"}
+S3_ENGINES = (2, 4, 6, 8)  # runs that keep Scope 3 line items
+SOCIAL_ENGINES = (3, 4, 7, 8)
+CORE_ENGINES = (5, 6, 7, 8)
 
 
-def engine_for(s3: bool, social: bool) -> int:
-    return {(False, False): 1, (True, False): 2, (False, True): 3, (True, True): 4}[(s3, social)]
+def engine_for(s3: bool, social: bool, core: bool = False) -> int:
+    return {(False, False): 1, (True, False): 2, (False, True): 3, (True, True): 4}[(s3, social)] + (4 if core else 0)
+
+
+# Waste streams and routes. The base lists are engine 1-4 and never change; the core lists are engine 5-8.
+WASTE_GEN_BASE = ("WASTE_FABRIC_T", "WASTE_PACKAGING_T", "WASTE_ETP_SLUDGE_T", "WASTE_EWASTE_T", "WASTE_HAZARDOUS_T")
+WASTE_REC_BASE = ("WASTE_RECYCLED_T", "WASTE_COPROCESSED_T")
+WASTE_DIS_BASE = ("WASTE_LANDFILL_T", "WASTE_INCINERATED_T")
+WASTE_GEN_CORE = WASTE_GEN_BASE + ("WASTE_PLASTIC_T", "WASTE_BIOMEDICAL_T", "WASTE_CND_T", "WASTE_BATTERY_T")
+WASTE_REC_CORE = WASTE_REC_BASE + ("WASTE_REUSED_T",)
+WASTE_DIS_CORE = WASTE_DIS_BASE + ("WASTE_OTHER_DISPOSAL_T",)
+WASTE_CAT_OF = {"WASTE_PLASTIC_T": "A", "WASTE_EWASTE_T": "B", "WASTE_BIOMEDICAL_T": "C", "WASTE_CND_T": "D", "WASTE_BATTERY_T": "E",
+                "WASTE_ETP_SLUDGE_T": "G", "WASTE_HAZARDOUS_T": "G", "WASTE_FABRIC_T": "H", "WASTE_PACKAGING_T": "H"}
+WASTE_METHOD_OF = {"WASTE_RECYCLED_T": "WASTE_REC_RECYCLED_T", "WASTE_REUSED_T": "WASTE_REC_REUSED_T", "WASTE_COPROCESSED_T": "WASTE_REC_OTHER_T",
+                   "WASTE_INCINERATED_T": "WASTE_DIS_INCINERATION_T", "WASTE_LANDFILL_T": "WASTE_DIS_LANDFILL_T",
+                   "WASTE_OTHER_DISPOSAL_T": "WASTE_DIS_OTHER_T"}
+# Scope 1 by gas: each fuel's share of its CO2e from IPCC 2006 default stationary-combustion factors (kg/TJ:
+# diesel/gas oil CO2 74,100, CH4 3, N2O 0.6; LPG 63,100 / 1 / 0.1; natural gas 56,100 / 1 / 0.1; residual fuel
+# oil 77,400 / 3 / 0.6) with AR5 GWPs (CH4 28, N2O 265). The refrigerant top-up is all HFC.
+GAS_SHARE = {
+    "DIESEL": {"CO2": 74100 / 74343.0, "CH4": 84 / 74343.0, "N2O": 159 / 74343.0},
+    "LPG": {"CO2": 63100 / 63154.5, "CH4": 28 / 63154.5, "N2O": 26.5 / 63154.5},
+    "PNG": {"CO2": 56100 / 56154.5, "CH4": 28 / 56154.5, "N2O": 26.5 / 56154.5},
+    "FURNACE_OIL": {"CO2": 77400 / 77643.0, "CH4": 84 / 77643.0, "N2O": 159 / 77643.0},
+    "R410A": {"HFC": 1.0},
+}
+GASES = ("CO2", "CH4", "N2O", "HFC", "PFC", "SF6", "NF3")
+DISCHARGE_DEST = {"SURFACE": "SURFACE", "GROUND": "GROUND", "SEA": "SEA", "THIRD_PARTY": "THIRD", "OTHER": "OTHER"}
+TREATMENT_LABEL = {"PRIMARY": "primary treatment", "SECONDARY": "secondary treatment", "TERTIARY": "tertiary treatment"}
 
 
 def resolve_set(sets: list[FSet], month: date) -> FSet | None:
@@ -128,12 +162,17 @@ def _r(v: float | None, nd: int = 6) -> float | None:
 
 # results that need an emission factor / NCV: "cannot be computed", never 0, when the factor is missing
 FACTOR_RESULTS = {"GHG_S1_TCO2E", "GHG_S2_LB_TCO2E", "GHG_S2_MB_TCO2E", "ENERGY_TOTAL_GJ", "ENERGY_RENEWABLE_GJ",
-                  "ENERGY_NONRENEWABLE_GJ"}
+                  "ENERGY_NONRENEWABLE_GJ", *(f"GHG_S1_{g}_TCO2E" for g in ("CO2", "CH4", "N2O", "HFC", "PFC", "SF6", "NF3"))}
 
 
 def compute(records: list[Rec], sets: list[FSet], site_types: dict[str, str], fys: list[str],
-            overrides: list[Override] | None = None, months_by_fy: dict[str, list[date]] | None = None) -> list[Result]:
+            overrides: list[Override] | None = None, months_by_fy: dict[str, list[date]] | None = None,
+            core: dict | None = None) -> list[Result]:
+    """``core`` (engine 5-8): the BRSR Core breakdowns and their inputs (where each site discharges water)."""
     out: list[Result] = []
+    gen_codes = WASTE_GEN_CORE if core is not None else WASTE_GEN_BASE
+    rec_codes = WASTE_REC_CORE if core is not None else WASTE_REC_BASE
+    dis_codes = WASTE_DIS_CORE if core is not None else WASTE_DIS_BASE
     by_sm: dict[tuple[str, date], dict[str, list[Rec]]] = defaultdict(lambda: defaultdict(list))
     for r in records:
         by_sm[(r.plant, r.month)][r.metric].append(r)
@@ -183,6 +222,19 @@ def compute(records: list[Rec], sets: list[FSet], site_types: dict[str, str], fy
         v, nt = fv(s1, s1_need)
         res["GHG_S1_TCO2E"] = Result("GHG_S1_TCO2E", plant, month, fy, v, "tCO2e",
                                      "Σ fuel quantity × combustion factor ÷ 1000", s1_in, s1_f, nt)
+        if core is not None:
+            by_gas = {g: 0.0 for g in GASES}
+            for metric, fcode in (("DG_DIESEL_L", "DIESEL"), ("LPG_KG", "LPG"), ("PNG_SCM", "PNG"),
+                                  ("FURNACE_OIL_L", "FURNACE_OIL"), ("REFRIGERANT_KG", "R410A")):
+                q, ids = val(bucket, metric)
+                if ids:
+                    _fid, fval = f(fcode)
+                    for g, share in GAS_SHARE[fcode].items():
+                        by_gas[g] += q * fval / 1000.0 * share
+            for g in GASES:
+                gv, gnt = fv(by_gas[g], s1_need)
+                res[f"GHG_S1_{g}_TCO2E"] = Result(f"GHG_S1_{g}_TCO2E", plant, month, fy, gv, "tCO2e",
+                                                  f"Σ fuel CO2e × {g} share (IPCC 2006 defaults, AR5 GWP)", s1_in, s1_f, gnt)
         grid, gid = val(bucket, "ELEC_GRID_KWH")
         ppa, pid = val(bucket, "ELEC_PPA_KWH")
         solar, sid = val(bucket, "ELEC_SOLAR_KWH")
@@ -235,23 +287,25 @@ def compute(records: list[Rec], sets: list[FSet], site_types: dict[str, str], fy
                                              "withdrawal − discharge", w_ids + did)
         # Waste
         wt, wt_ids = 0.0, []
-        for m in ("WASTE_FABRIC_T", "WASTE_PACKAGING_T", "WASTE_ETP_SLUDGE_T", "WASTE_EWASTE_T", "WASTE_HAZARDOUS_T"):
+        for m in gen_codes:
             q, ids = val(bucket, m)
             wt += q
             wt_ids += ids
         rec_t, rec_ids = 0.0, []
-        for m in ("WASTE_RECYCLED_T", "WASTE_COPROCESSED_T"):
+        for m in rec_codes:
             q, ids = val(bucket, m)
             rec_t += q
             rec_ids += ids
         dis_t, dis_ids = 0.0, []
-        for m in ("WASTE_LANDFILL_T", "WASTE_INCINERATED_T"):
+        for m in dis_codes:
             q, ids = val(bucket, m)
             dis_t += q
             dis_ids += ids
         res["WASTE_TOTAL_T"] = Result("WASTE_TOTAL_T", plant, month, fy, _r(wt), "t", "Σ waste generated by stream", wt_ids)
-        res["WASTE_RECOVERED_T"] = Result("WASTE_RECOVERED_T", plant, month, fy, _r(rec_t), "t", "recycled + co-processed", rec_ids)
-        res["WASTE_DISPOSED_T"] = Result("WASTE_DISPOSED_T", plant, month, fy, _r(dis_t), "t", "landfill + incinerated", dis_ids)
+        res["WASTE_RECOVERED_T"] = Result("WASTE_RECOVERED_T", plant, month, fy, _r(rec_t), "t",
+                                          "recycled + re-used + other recovery" if core is not None else "recycled + co-processed", rec_ids)
+        res["WASTE_DISPOSED_T"] = Result("WASTE_DISPOSED_T", plant, month, fy, _r(dis_t), "t",
+                                         "incineration + landfill + other disposal" if core is not None else "landfill + incinerated", dis_ids)
         # Production + safety
         pcs, pc_ids = val(bucket, "PRODUCTION_PIECES")
         res["PRODUCTION_PIECES"] = Result("PRODUCTION_PIECES", plant, month, fy, _r(pcs), "pcs", "Σ pieces", pc_ids)
@@ -292,7 +346,7 @@ def compute(records: list[Rec], sets: list[FSet], site_types: dict[str, str], fy
             gaps = [x for x in vals if x.value is None]
             if gaps and code in FACTOR_RESULTS:
                 return Result(code, plant, None, fy, None, RESULTS[code][1], f"Σ monthly {code}", ins, fac,
-                              f"Cannot be computed — {len(gaps)} site-month(s) of {fy} have no applicable emission factor "
+                              f"Cannot be computed — {_count(len(gaps), 'site-month')} of {fy} {'has' if len(gaps) == 1 else 'have'} no applicable emission factor "
                               f"(first: {min(x.month for x in gaps):%b %Y}).")
             s = sum(x.value or 0.0 for x in vals)
             return Result(code, plant, None, fy, _r(s), RESULTS[code][1], f"Σ monthly {code}", ins, fac)
@@ -368,7 +422,7 @@ def compute(records: list[Rec], sets: list[FSet], site_types: dict[str, str], fy
         ins = sorted({i for _, m in mh_vals if m for i in m.inputs} | {x.id for x in records if fy_of(x.month) == fy and x.metric in ("LTI_COUNT", "FATALITY_COUNT")})
         if missing:
             tot["LTIFR"] = Result("LTIFR", None, None, fy, None, "per mn h", "(LTIs + fatalities) × 10⁶ ÷ Σ exposure hours", ins,
-                                  note=f"Cannot be computed — manhours missing for {len(missing)} site-month(s): {', '.join(sorted(set(missing)))}.")
+                                  note=f"Cannot be computed — manhours missing for {_count(len(missing), 'site-month')}: {', '.join(sorted(set(missing)))}.")
         else:
             lt = frequency_rates.ltifr(lti=lti_total, fatalities=fat_total, exposure_hours=mh_total or None)
             tot["LTIFR"] = Result("LTIFR", None, None, fy, lt, "per mn h", "(LTIs + fatalities) × 10⁶ ÷ Σ exposure hours", ins,
@@ -435,11 +489,68 @@ def compute(records: list[Rec], sets: list[FSet], site_types: dict[str, str], fy
         count("DEALERS", "DEALERS_COUNT")
         ratio("RPT_PURCHASES_PCT", "RPT_PURCHASES_INR", ["PURCHASES_TOTAL_INR"], "related-party purchases ÷ total purchases × 100")
 
+        # ── BRSR Core breakdowns (engine 5-8) ──
+        if core is not None:
+            for g in GASES:
+                tot[f"GHG_S1_{g}_TCO2E"] = agg(f"GHG_S1_{g}_TCO2E")
+            tot.update(_core(fy, records, tot, core))
         # ── Scope 3 ──
         tot.update(_scope3(fy, ann, fy_items, records, mid_fs, [o for o in (overrides or [])]))
         out.extend(tot.values())
         _ = months
     return out
+
+
+def _core(fy: str, records: list[Rec], tot: dict[str, Result], core: dict) -> dict[str, Result]:
+    """The BRSR Core breakdowns of one financial year, from the year's records and totals."""
+    res: dict[str, Result] = {}
+    mine = [r for r in records if fy_of(r.month) == fy]
+
+    def total(codes) -> tuple[float, list[str]]:
+        rs = [r for r in mine if r.metric in codes]
+        return sum(r.value for r in rs), sorted(r.id for r in rs)
+
+    # renewable share of electricity
+    el, el_ids = total(("ELEC_GRID_KWH", "ELEC_PPA_KWH", "ELEC_SOLAR_KWH"))
+    re_, _ = total(("ELEC_PPA_KWH", "ELEC_SOLAR_KWH"))
+    res["ELEC_RENEWABLE_PCT"] = Result("ELEC_RENEWABLE_PCT", None, None, fy, frequency_rates.pct(re_, el) if el else None, "%",
+                                       "(PPA kWh + on-site solar kWh) ÷ all electricity kWh × 100", el_ids,
+                                       note=None if el else "Cannot be computed — no electricity reported for this FY.")
+    # intensity per piece produced
+    pcs = tot["PRODUCTION_PIECES"].value
+    for code, num_code, scale, label in (("ENERGY_PER_PIECE", "ENERGY_TOTAL_GJ", 1000.0, "energy MJ ÷ pieces"),
+                                         ("WASTE_PER_PIECE", "WASTE_TOTAL_T", 1_000_000.0, "waste kg ÷ (pieces ÷ 1,000)")):
+        n = tot[num_code]
+        ok = bool(pcs) and n.value is not None
+        res[code] = Result(code, None, None, fy, _r(n.value * scale / pcs) if ok else None, RESULTS[code][1], label,
+                           sorted(set(n.inputs) | set(tot["PRODUCTION_PIECES"].inputs)), n.factors,
+                           None if ok else (n.note if pcs else "Cannot be computed — production not reported."))
+    # waste by category, and recovered / disposed by method
+    for k in "ABCDEFGH":
+        codes = [m for m, c in WASTE_CAT_OF.items() if c == k]
+        v, ids = total(codes)
+        res[f"WASTE_CAT_{k}_T"] = Result(f"WASTE_CAT_{k}_T", None, None, fy, _r(v), "t",
+                                         ("Σ " + ", ".join(codes)) if codes else "No waste stream of this category is set up for any site", ids)
+    for metric, code in WASTE_METHOD_OF.items():
+        v, ids = total((metric,))
+        res[code] = Result(code, None, None, fy, _r(v), "t", f"Σ {metric}", ids)
+    # water discharged, by destination and treatment
+    where = core.get("discharge") or {}
+    buckets: dict[str, tuple[float, list[str], set[str]]] = {}
+    for r in mine:
+        if r.metric != "WATER_DISCHARGE_KL":
+            continue
+        dest, treat = (where.get(r.plant) or [None, None])[:2]
+        key = f"WATER_DIS_{DISCHARGE_DEST.get(dest or '', 'OTHER')}_{'T' if treat in TREATMENT_LABEL else 'NT'}_KL"
+        v, ids, levels = buckets.get(key, (0.0, [], set()))
+        buckets[key] = (v + r.value, ids + [r.id], levels | ({TREATMENT_LABEL[treat]} if treat in TREATMENT_LABEL else set()))
+    for d in ("SURFACE", "GROUND", "SEA", "THIRD", "OTHER"):
+        for t in ("NT", "T"):
+            code = f"WATER_DIS_{d}_{t}_KL"
+            v, ids, levels = buckets.get(code, (0.0, [], set()))
+            how = "Σ treated discharge of the sites that discharge here" + (f" ({', '.join(sorted(levels))})" if levels else "")
+            res[code] = Result(code, None, None, fy, _r(v), "kL", how, sorted(ids))
+    return res
 
 
 S3_METHODS = {
@@ -572,7 +683,8 @@ def outputs_hash(results: list[Result]) -> str:
 def compute_inputs(inp: Inputs) -> list[Result]:
     """Run the engine version the inputs ask for."""
     months = {fy: months_between(*fy_bounds(fy)) for fy in inp.fys}
-    base = compute(inp.records, inp.sets, inp.site_types, inp.fys, inp.overrides, months)
+    core = (inp.extras.get("core") or {}) if inp.engine in CORE_ENGINES else None
+    base = compute(inp.records, inp.sets, inp.site_types, inp.fys, inp.overrides, months, core=core)
     if inp.engine in S3_ENGINES:
         from .calc_v2 import extend
 
@@ -663,8 +775,16 @@ async def gather(db: AsyncSession, partition: str, fys: list[str], draft_set: FS
         from .social.engine import extras as social_extras
 
         inp.extras["social"] = social_extras()
-    inp.engine = engine_for("s3" in inp.extras, "social" in inp.extras)
+    inp.extras["core"] = await core_extras(db, partition)
+    inp.engine = engine_for("s3" in inp.extras, "social" in inp.extras, True)
     return inp
+
+
+async def core_extras(db: AsyncSession, partition: str) -> dict:
+    """Inputs of the BRSR Core breakdowns that are not ledger records: where each site discharges water."""
+    rows = (await db.execute(select(EsgSiteProfile.plantId, EsgSiteProfile.dischargeTo, EsgSiteProfile.dischargeTreatment).where(
+        EsgSiteProfile.partition == partition))).all()
+    return {"version": 1, "discharge": {p: [d, t] for p, d, t in sorted(rows) if d or t}}
 
 
 PENDING_REASONS = ("FACTOR_CHANGE", "GWP_CHANGE", "SCOPE3_DATA")

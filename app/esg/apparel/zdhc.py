@@ -2,13 +2,16 @@
 chemical inventories against it, supplier wastewater tests against the ZDHC limits, and the
 findings this raises on a supplier.
 
-Screening an inventory line:
+Screening an inventory line (the restricted-substance list is read as substance groups, see ``rsl``):
 
-1. a CAS number on the MRSL (or RSL) list → ``NON_CONFORMANT``, whatever the product list says;
-2. else, with a conformance list uploaded: the product on it at level 1–3 → ``CONFORMANT`` (with the
-   level); on it but not conformant, or its conformance expired → ``NON_CONFORMANT``; not on it →
-   ``NOT_FOUND``;
-3. else (no list): a CAS number not on the lists → ``CONFORMANT``; no CAS number → ``UNSCREENED``.
+1. a CAS number of a group on the MRSL (or RSL), tested above the group's limit (or present at all,
+   when the limit is zero) → ``NON_CONFORMANT``, whatever the product list says;
+2. the product on the conformance list as not conformant, or its conformance expired → ``NON_CONFORMANT``;
+3. a group CAS number without a tested concentration → ``NEEDS_TEST``;
+4. else, with a conformance list uploaded: the product on it at level 1–3 → ``CONFORMANT`` (with the
+   level); not on it → ``NOT_FOUND``;
+5. else (no list): a CAS number not on the lists, or tested within the limit → ``CONFORMANT``; no CAS
+   number → ``UNSCREENED``.
 
 A supplier's non-conformant or not-found products, and its wastewater parameters over the limit,
 become non-conformities on the supplier (``ValueChainPartner.auditFindingSummary``), in the areas
@@ -20,6 +23,7 @@ contradiction, as a "Yes" to wastewater compliance is after a failed test.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import date, datetime
 
 from fastapi import HTTPException, status
@@ -31,6 +35,13 @@ from ..access import EsgCtx, audit, fy_of
 from ..formatting import day, num
 from ..models_apparel import (C_CONFORMANT, C_NON_CONFORMANT, C_NOT_FOUND, C_UNSCREENED, EsgSupplierChemical, EsgSupplierWwTest, EsgZdhcList,
                               EsgZdhcProduct, EsgZdhcWwLimit)
+from . import rsl
+
+# A restricted-substance group's CAS number is on the line but no lab result says how much.
+C_NEEDS_TEST = "NEEDS_TEST"
+CONFORMANCES = (C_CONFORMANT, C_NOT_FOUND, C_NON_CONFORMANT, C_NEEDS_TEST, C_UNSCREENED)
+# Substance check of a matched line.
+ABOVE_LIMIT, WITHIN_LIMIT, NEEDS_TEST = "ABOVE_LIMIT", "WITHIN_LIMIT", "NEEDS_TEST"
 
 LEVELS = ("LEVEL_1", "LEVEL_2", "LEVEL_3")
 NOT_CONFORMANT = "NOT_CONFORMANT"
@@ -205,13 +216,73 @@ async def save_list(db: AsyncSession, ctx: EsgCtx, *, file_name: str, sha: str, 
     return lst
 
 
+@dataclass(frozen=True)
+class Match:
+    """A line's CAS number found in a restricted-substance group, and how its test compares."""
+
+    entry: rsl.Entry
+    status: str  # ABOVE_LIMIT | WITHIN_LIMIT | NEEDS_TEST
+    tested: float | None  # in the line's unit
+    tested_unit: str | None
+    note: str
+
+    @property
+    def row(self) -> M.EsgRestrictedSubstance:
+        return self.entry.row
+
+    def out(self) -> dict:
+        e = self.entry
+        return {"casNumber": e.cas, "substance": e.substance, "groupCode": e.group_code, "group": e.group_name,
+                "basis": rsl.BASIS_TEXT[e.basis], "groupMembers": e.members, "listCode": e.row.listCode, "listVersion": e.row.listVersion,
+                "limitValue": e.limit, "limitUnit": e.unit, "notIntentionallyAdded": not e.limit, "status": self.status,
+                "testedValue": self.tested, "testedUnit": self.tested_unit}
+
+
+@dataclass(frozen=True)
+class Result:
+    conformance: str
+    level: str | None
+    product: EsgZdhcProduct | None
+    match: Match | None
+    note: str
+
+    @property
+    def failed_substance(self) -> bool:
+        """The substance check itself failed: this is what raises a CAPA."""
+        return self.match is not None and self.match.status == ABOVE_LIMIT
+
+
+def _limit(e: rsl.Entry) -> str:
+    return "not intentionally added" if not e.limit else f"{num(e.limit, 4)} {e.unit or ''}".strip()
+
+
+def judge_substance(e: rsl.Entry, tested: float | None, unit: str | None) -> Match:
+    where = f"{e.row.listCode}, {e.row.listVersion}"
+    what = f"{e.substance} (CAS {e.cas}), group {e.group_name}"
+    if tested is not None and tested < 0:
+        tested = None
+    if not e.limit:  # zero limit: declared on the line means present, unless a test found none
+        if tested is not None and tested == 0:
+            return Match(e, WITHIN_LIMIT, tested, unit, f"{what}: not detected by the lab; the group may not be intentionally added ({where}).")
+        shown = f"lab result {num(tested, 4)} {unit or 'mg/kg'}" if tested is not None else "declared in the formulation"
+        return Match(e, ABOVE_LIMIT, tested, unit, f"{what}: {shown}; the group may not be intentionally added ({where}).")
+    if tested is None:
+        return Match(e, NEEDS_TEST, None, None, f"{what}, limit {_limit(e)} ({where}): needs a lab result for this product.")
+    v = rsl.convert(tested, unit, e.unit)
+    if v is None:
+        return Match(e, NEEDS_TEST, tested, unit,
+                     f"{what}: lab result in {unit or 'no unit'}, the limit is in {e.unit}; needs a lab result in {e.unit} ({where}).")
+    shown = f"lab result {num(tested, 4)} {unit or e.unit}" + (f" ({num(v, 4)} {e.unit})" if (unit or e.unit) != e.unit else "")
+    if v > e.limit:
+        return Match(e, ABOVE_LIMIT, tested, unit, f"{what}: {shown}, above the limit of {_limit(e)} ({where}).")
+    return Match(e, WITHIN_LIMIT, tested, unit, f"{what}: {shown}, within the limit of {_limit(e)} ({where}).")
+
+
 class Screen:
-    """Screening rules for one run: the MRSL / RSL substances by CAS and the current conformance list."""
+    """Screening rules for one run: the MRSL / RSL read as substance groups, and the current conformance list."""
 
     def __init__(self, subs: list[M.EsgRestrictedSubstance], products: list[EsgZdhcProduct], today: date):
-        self.by_cas: dict[str, M.EsgRestrictedSubstance] = {}
-        for s in sorted(subs, key=lambda s: s.listCode != "MRSL"):  # an MRSL hit wins over an RSL one for the same CAS
-            self.by_cas.setdefault(s.casNumber.strip(), s)
+        self.entries = rsl.entries(list(subs))
         self.products: dict[str, list[EsgZdhcProduct]] = {}
         for p in products:
             self.products.setdefault(p.matchKey, []).append(p)
@@ -226,25 +297,37 @@ class Screen:
                 return p
         return None
 
-    def line(self, name: str, formulator: str | None, cas: str | None) -> tuple[str, str | None, EsgZdhcProduct | None, M.EsgRestrictedSubstance | None, str]:
-        """(conformance, ZDHC level, product, substance hit, note)."""
-        cas = (cas or "").strip()
-        hit = self.by_cas.get(cas) if cas else None
+    def substance(self, cas: str | None, tested: float | None = None, unit: str | None = None) -> Match | None:
+        """The worst of the line's CAS numbers that fall in a group: above the limit, then needing a test."""
+        found = [judge_substance(self.entries[c], tested, unit) for c in rsl.cas_numbers(cas) if c in self.entries]
+        order = {ABOVE_LIMIT: 0, NEEDS_TEST: 1, WITHIN_LIMIT: 2}
+        return min(found, key=lambda m: order[m.status]) if found else None
+
+    def assess(self, name: str, formulator: str | None, cas: str | None, tested: float | None = None, unit: str | None = None) -> Result:
+        m = self.substance(cas, tested, unit)
         p = self.product(name, formulator) if self.has_list else None
         lv = p.level if p else None
-        if hit is not None:
-            return C_NON_CONFORMANT, lv, p, hit, f"CAS {cas} is {hit.substance}, on the {hit.listCode} ({hit.listVersion})."
+        if m is not None and m.status == ABOVE_LIMIT:
+            return Result(C_NON_CONFORMANT, lv, p, m, m.note)
+        if p is not None and p.level == NOT_CONFORMANT:
+            return Result(C_NON_CONFORMANT, lv, p, m, "On the ZDHC conformance list as not conformant.")
+        if p is not None and p.validUntil and p.validUntil < self.today:
+            return Result(C_NON_CONFORMANT, lv, p, m, f"Its ZDHC conformance expired on {day(p.validUntil)}.")
+        if m is not None and m.status == NEEDS_TEST:
+            return Result(C_NEEDS_TEST, lv, p, m, m.note)
+        tested_ok = f" {m.note}" if m is not None else ""
         if self.has_list:
             if p is None:
-                return C_NOT_FOUND, None, None, None, "Not on the ZDHC conformance list: ask the formulator for its conformance evidence."
-            if p.level == NOT_CONFORMANT:
-                return C_NON_CONFORMANT, lv, p, None, "On the ZDHC conformance list as not conformant."
-            if p.validUntil and p.validUntil < self.today:
-                return C_NON_CONFORMANT, lv, p, None, f"Its ZDHC conformance expired on {day(p.validUntil)}."
-            return C_CONFORMANT, lv, p, None, f"ZDHC MRSL conformance {lv.replace('_', ' ').title()}."
-        if not cas:
-            return C_UNSCREENED, None, None, None, "No CAS number, and no ZDHC conformance list uploaded."
-        return C_CONFORMANT, None, None, None, "CAS number not on the MRSL or RSL."
+                return Result(C_NOT_FOUND, None, None, m, "Not on the ZDHC conformance list: ask the formulator for its conformance evidence." + tested_ok)
+            return Result(C_CONFORMANT, lv, p, m, f"ZDHC MRSL conformance {lv.replace('_', ' ').title()}." + tested_ok)
+        if not (cas or "").strip():
+            return Result(C_UNSCREENED, None, None, None, "No CAS number, and no ZDHC conformance list uploaded.")
+        return Result(C_CONFORMANT, None, None, m, m.note if m else "CAS number not on the MRSL or RSL.")
+
+    def line(self, name: str, formulator: str | None, cas: str | None) -> tuple[str, str | None, EsgZdhcProduct | None, M.EsgRestrictedSubstance | None, str]:
+        """(conformance, ZDHC level, product, substance matched, note) for a line without a test result."""
+        r = self.assess(name, formulator, cas)
+        return r.conformance, r.level, r.product, (r.match.row if r.match else None), r.note
 
 
 async def screen_rules(db: AsyncSession, partition: str, today: date) -> tuple[Screen, EsgZdhcList | None]:
@@ -256,7 +339,7 @@ async def screen_rules(db: AsyncSession, partition: str, today: date) -> tuple[S
 
 async def screen_suppliers(db: AsyncSession, ctx: EsgCtx, rules: Screen, now: datetime) -> dict:
     """Screen every supplier inventory line, then bring each supplier's findings up to date."""
-    counts = {C_CONFORMANT: 0, C_NOT_FOUND: 0, C_NON_CONFORMANT: 0, C_UNSCREENED: 0}
+    counts = {k: 0 for k in CONFORMANCES}
     codes: set[str] = set()
     for c in (await db.execute(select(EsgSupplierChemical).where(EsgSupplierChemical.partition == ctx.partition))).scalars():
         c.conformance, c.zdhcLevel, p, hit, c.screenNote = rules.line(c.productName, c.formulator, c.casNumber)
@@ -266,7 +349,7 @@ async def screen_suppliers(db: AsyncSession, ctx: EsgCtx, rules: Screen, now: da
     await db.flush()
     findings = await sync_findings(db, ctx, codes, now)
     return {"screened": sum(counts.values()), "conformant": counts[C_CONFORMANT], "notFound": counts[C_NOT_FOUND],
-            "nonConformant": counts[C_NON_CONFORMANT], "unscreened": counts[C_UNSCREENED], "findings": findings}
+            "nonConformant": counts[C_NON_CONFORMANT], "needsTest": counts[C_NEEDS_TEST], "unscreened": counts[C_UNSCREENED], "findings": findings}
 
 
 # ── supplier wastewater tests ───────────────────────────────────────────────
@@ -312,7 +395,7 @@ async def sync_findings(db: AsyncSession, ctx: EsgCtx, codes: set[str], now: dat
         latest = max(partners, key=lambda p: p.fyLabel)
         chems = (await db.execute(select(EsgSupplierChemical).where(
             EsgSupplierChemical.partition == ctx.partition, EsgSupplierChemical.partnerCode == code,
-            EsgSupplierChemical.conformance.in_([C_NOT_FOUND, C_NON_CONFORMANT])).order_by(EsgSupplierChemical.productName))).scalars().all()
+            EsgSupplierChemical.conformance.in_([C_NOT_FOUND, C_NON_CONFORMANT, C_NEEDS_TEST])).order_by(EsgSupplierChemical.productName))).scalars().all()
         tests = (await db.execute(select(EsgSupplierWwTest).where(
             EsgSupplierWwTest.partition == ctx.partition, EsgSupplierWwTest.partnerCode == code, EsgSupplierWwTest.passed.is_(False))
             .order_by(EsgSupplierWwTest.sampleDate, EsgSupplierWwTest.parameter))).scalars().all()

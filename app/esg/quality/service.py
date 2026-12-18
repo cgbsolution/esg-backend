@@ -225,13 +225,20 @@ async def nightly_rescore(db: AsyncSession, now: datetime, payload: dict) -> dic
 
 
 # ── what blocks a month ─────────────────────────────────────────────────────
+# A value returned to the plant still blocks its month: returning it corrects nothing. The block goes
+# only when a corrected value replaces it (the returned record stops being current) or a checker
+# approves it with a reason.
+BLOCKING_STATES = (M.REC_SUBMITTED, M.REC_RETURNED)
+
+
 async def open_blocks(db: AsyncSession, partition: str, month: date | None = None) -> dict[str, int]:
-    """Unresolved blocking findings on entries still waiting for review, per site. Empty when anomaly checks are off."""
+    """Values waiting for review or returned for correction that carry an unresolved blocking flag, per site.
+    A value with two blocking flags counts once. Empty when anomaly checks are off."""
     if not (await load_flags(db, partition)).get("ff_anomaly"):
         return {}
-    q = select(EsgEntryAnomaly.plantId, func.count()).join(M.EsgActivityRecord, M.EsgActivityRecord.id == EsgEntryAnomaly.recordId).where(
+    q = select(EsgEntryAnomaly.plantId, func.count(func.distinct(EsgEntryAnomaly.recordId))).join(M.EsgActivityRecord, M.EsgActivityRecord.id == EsgEntryAnomaly.recordId).where(
         EsgEntryAnomaly.partition == partition, EsgEntryAnomaly.status == AN_OPEN, EsgEntryAnomaly.severity == BLOCK,
-        M.EsgActivityRecord.isCurrent.is_(True), M.EsgActivityRecord.status == M.REC_SUBMITTED)
+        M.EsgActivityRecord.isCurrent.is_(True), M.EsgActivityRecord.status.in_(BLOCKING_STATES))
     if month is not None:
         q = q.where(EsgEntryAnomaly.periodMonth == month)
     return dict((await db.execute(q.group_by(EsgEntryAnomaly.plantId))).all())
@@ -240,7 +247,7 @@ async def open_blocks(db: AsyncSession, partition: str, month: date | None = Non
 async def open_blocks_by_month(db: AsyncSession, partition: str) -> dict[date, int]:
     if not (await load_flags(db, partition)).get("ff_anomaly"):
         return {}
-    q = select(EsgEntryAnomaly.periodMonth, func.count()).join(M.EsgActivityRecord, M.EsgActivityRecord.id == EsgEntryAnomaly.recordId).where(
+    q = select(EsgEntryAnomaly.periodMonth, func.count(func.distinct(EsgEntryAnomaly.recordId))).join(M.EsgActivityRecord, M.EsgActivityRecord.id == EsgEntryAnomaly.recordId).where(
         EsgEntryAnomaly.partition == partition, EsgEntryAnomaly.status == AN_OPEN, EsgEntryAnomaly.severity == BLOCK,
-        M.EsgActivityRecord.isCurrent.is_(True), M.EsgActivityRecord.status == M.REC_SUBMITTED)
+        M.EsgActivityRecord.isCurrent.is_(True), M.EsgActivityRecord.status.in_(BLOCKING_STATES))
     return dict((await db.execute(q.group_by(EsgEntryAnomaly.periodMonth))).all())

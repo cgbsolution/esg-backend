@@ -187,6 +187,8 @@ async def test_page_cap(api):
     await api.login(MAKER)
     await set_value(api.db, "KAVERI", "OCR_PAGE_CAP", 1, source=None, year=None, note="test", user_id=None)
     await api.db.commit()
+    # the cap counts pages read this calendar month: one bill read now reaches it (the sample bills sit on the seed's day)
+    assert (await upload(api, "bescom-ht-2026-05.pdf")).status_code == 200
     r = await upload(api, "diesel-hsd-2026-05.pdf")
     assert r.status_code == 429 and r.json()["detail"]["code"] == "PAGE_CAP" and "type the values in" in r.json()["detail"]["message"]
     cfg = (await api.get("/api/esg/intake/config")).json()

@@ -106,7 +106,7 @@ def test_xbrl_export_has_contexts_for_three_fys(c):
     facts = [el for el in root if el.get("contextRef")]
     assert len(facts) > 50
     assert {f.get("contextRef") for f in facts} == {cx.get("id") for cx in ctxs}
-    xsd = get(c, LEAD, "/brsr/esg-brsr-demo.xsd", params={"fy": FY})
+    xsd = get(c, LEAD, "/brsr/brsr-portal.xsd", params={"fy": FY})
     assert xsd.status_code == 200 and b"xs:schema" in xsd.content
     s = get(c, LEAD, "/settings").json()
     assert s["xbrlTaxonomyVersion"] == r.headers["X-Xbrl-Taxonomy-Version"]  # recorded on export

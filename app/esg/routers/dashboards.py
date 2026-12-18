@@ -8,7 +8,7 @@ Board view (``GET /api/esg/dashboard/board``)
 * **Close readiness** for the earliest OPEN / IN_REVIEW month that has data
   tasks — company-wide
   aggregate (counts only, no per-site rows).
-* **Open assurance queries** (``AssessorQuery.status == OPEN``).
+* **Open assurance queries**: open and answered, of active engagements (``assurance_counts``).
 
 Plant view (``GET /api/esg/dashboard/plant``)
 ---------------------------------------------
@@ -22,12 +22,13 @@ from __future__ import annotations
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from app.core.deps import get_db
 
+from .. import close
 from .. import models as M
 from ..access import EsgCtx, require_esg
 from ..catalog import METRIC_BY_CODE, RESULTS
@@ -35,7 +36,6 @@ from ..common import month_label, result_label, site_map, user_names
 from ..formatting import month_short
 from ..frameworks import runs_for_fys
 from ..progress import PROGRESS_METHOD, STATUSES, mission_progress
-from ..quality import service as quality
 from .reporting import _default_fy
 
 # result rows without the large lineage arrays
@@ -104,35 +104,13 @@ async def _entity_results(db: AsyncSession, run_ids: dict[str, str], codes: list
 
 
 async def _close_summary(db: AsyncSession, partition: str) -> dict | None:
-    # earliest OPEN / IN_REVIEW month that actually has data-collection tasks
-    # (a legacy import can create older OPEN months without any tasks)
-    has_tasks = select(M.EsgDataTask.id).where(M.EsgDataTask.partition == partition,
-                                              M.EsgDataTask.periodMonth == M.EsgReportingPeriod.periodMonth).exists()
-    p = (await db.execute(select(M.EsgReportingPeriod).where(
-        M.EsgReportingPeriod.partition == partition, M.EsgReportingPeriod.status.in_([M.PERIOD_IN_REVIEW, M.PERIOD_OPEN]), has_tasks)
-        .order_by(M.EsgReportingPeriod.periodMonth).limit(1))).scalar_one_or_none()
+    """The month Close readiness opens on, with the same counts (app/esg/close.py)."""
+    p = await close.default_month(db, partition)
     if p is None:
         return None
-    tasks = (await db.execute(select(M.EsgDataTask.plantId, M.EsgDataTask.status).where(
-        M.EsgDataTask.partition == partition, M.EsgDataTask.periodMonth == p.periodMonth))).all()
-    issues = (await db.execute(select(M.EsgDataQualityIssue.plantId, M.EsgDataQualityIssue.severity).where(
-        M.EsgDataQualityIssue.partition == partition, M.EsgDataQualityIssue.periodMonth == p.periodMonth,
-        M.EsgDataQualityIssue.status == M.DQ_OPEN))).all()
-    total = len(tasks)
-    approved = sum(1 for _, s in tasks if s == M.TASK_APPROVED)
-    by_site: dict[str, list] = {}
-    for pid, s in tasks:
-        by_site.setdefault(pid, []).append(s)
-    flagged = await quality.open_blocks(db, partition, p.periodMonth)
-    blocked_sites = {pid for pid, sev in issues if sev == M.SEV_BLOCKER} | set(flagged)
-    ready = sum(1 for pid, ss in by_site.items() if all(s == M.TASK_APPROVED for s in ss) and pid not in blocked_sites)
-    blockers = sum(1 for _, sev in issues if sev == M.SEV_BLOCKER) + sum(flagged.values())
-    return {"month": p.periodMonth.isoformat(), "label": month_label(p.periodMonth), "fy": p.fy, "periodStatus": p.status,
-            "tasks": total, "approved": approved, "submitted": sum(1 for _, s in tasks if s == M.TASK_SUBMITTED),
-            "open": sum(1 for _, s in tasks if s in (M.TASK_OPEN, M.TASK_RETURNED)),
-            "completenessPct": round(approved * 100 / total) if total else 100,
-            "openBlockers": blockers, "anomalyBlocks": sum(flagged.values()), "openWarnings": sum(1 for _, sev in issues if sev == M.SEV_WARN),
-            "sitesReady": ready, "sitesTotal": len(by_site), "canLock": blockers == 0 and total > 0 and approved == total}
+    r = await close.readiness(db, partition, p)
+    r.pop("sites")
+    return r
 
 
 @router.get("/dashboard/board")
@@ -156,18 +134,14 @@ async def board(fy: str | None = None, compare: str | None = Query(None, pattern
                      "trend": None if yoy is None else ("FLAT" if yoy == 0 else (
                          "IMPROVING" if (yoy < 0) == (better == "LOWER") else "WORSENING"))})
     book, missions = await mission_progress(db, ctx.partition, fy)
-    open_q = (await db.execute(select(func.count()).select_from(M.AssessorQuery).where(
-        M.AssessorQuery.partition == ctx.partition, M.AssessorQuery.status == "OPEN"))).scalar_one()
-    answered_q = (await db.execute(select(func.count()).select_from(M.AssessorQuery).where(
-        M.AssessorQuery.partition == ctx.partition, M.AssessorQuery.status == "ANSWERED"))).scalar_one()
-    engagements = (await db.execute(select(func.count()).select_from(M.AssessorEngagement).where(
-        M.AssessorEngagement.partition == ctx.partition, M.AssessorEngagement.status == "ACTIVE"))).scalar_one()
+    from ..assurance_counts import query_counts  # the one count of assessor queries (Overview, board paper, assessor)
+    queries = (await query_counts(db, ctx.partition)).summary()
     return {"fy": fy, "priorFy": prev, "runId": run_id, "companyName": ctx.setting.companyName,
             "kpis": kpis, "missions": missions, "missionsAsOfFy": book.as_of,
             "missionRag": {k: sum(1 for m in missions if m["rag"] == k) for k in STATUSES},
             "objectiveRag": {k: sum(m["ragCounts"][k] for m in missions) for k in STATUSES},
             "closeReadiness": await _close_summary(db, ctx.partition),
-            "assurance": {"openQueries": open_q, "answeredQueries": answered_q, "activeEngagements": engagements},
+            "assurance": queries,
             "method": PROGRESS_METHOD}
 
 

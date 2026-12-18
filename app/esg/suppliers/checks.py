@@ -94,8 +94,8 @@ def contradiction(q: dict, text: str | None, ncs: list[dict], ref: str = "", whe
     for f in ncs:
         if f.get("area") in (q.get("auditAreas") or []):
             who = f.get("by") or f"Site audit {ref} ({when or 'date n/a'})"
-            return (f"{who} recorded an NC in {f.get('area')}: {str(f.get('note', '')).rstrip('.')}. "
-                    f"The supplier answered \"{(text or '').strip()[:120]}\".")
+            return (f"{who} recorded a non-conformance in {f.get('area')}: {str(f.get('note', '')).rstrip('.')}. "
+                    f"The supplier answered \"{(text or '').strip()[:120].rstrip('.')}\".")
     return None
 
 

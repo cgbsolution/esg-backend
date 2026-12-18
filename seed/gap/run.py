@@ -16,9 +16,10 @@ from app.esg.models import EsgTenantSetting
 from app.esg.tenancy import tenant
 from seed import tenants
 
-from . import analytics, anomalies, apparel, brand, connectors, intake, polish, scope3, social, suppliers
+from . import analytics, anomalies, apparel, brand, connectors, intake, polish, scope3, social, suppliers, timeline
 
-STEPS = [brand, anomalies, intake, connectors, scope3, suppliers, apparel, social, analytics, polish]
+# timeline is last: it dates what the other steps did on the seed's as-of day.
+STEPS = [brand, anomalies, intake, connectors, scope3, suppliers, apparel, social, analytics, polish, timeline]
 
 
 def _name(step) -> str:

@@ -36,10 +36,12 @@ from .. import models as M
 from ..access import EsgCtx, audit, fy_bounds, fy_of, require_esg
 from ..ai.client import AiError, drafting
 from ..ai_provider import Fact, get_provider, validate_citations
+from ..assurance_counts import query_counts
 from ..calc import RestatementRequired, run_calculation
 from ..catalog import METRIC_BY_CODE, METRICS, RESULTS
 from ..common import result_label, site_map, user_names
 from ..frameworks import NARRATIVE_SLOTS
+from ..formatting import noun
 from ..common import APPROVAL_REASONS
 from ..tenancy import tenant_user_ids
 from ..units import UnitError, allowed_units, to_canonical
@@ -117,24 +119,22 @@ def _user_brief(u: User) -> dict:
     return {"id": u.id, "name": u.name, "email": u.email}
 
 
+# BRSR Core may be assured (reasonable or limited) or assessed; the engagement says which.
+LEVELS = {"REASONABLE": "Reasonable assurance", "LIMITED": "Limited assurance", "ASSESSMENT": "Assessment"}
+LEVEL_PATTERN = "^(" + "|".join(LEVELS) + ")$"
+
+
 async def _engagement_out(db: AsyncSession, e: M.AssessorEngagement, locked: list[str], counts: dict | None = None) -> dict:
+    """``counts`` comes from assurance_counts.query_counts, the one place queries are counted."""
     ids = list(e.assessorUserIds or [])
     users = {u.id: u for u in (await db.execute(select(User).where(User.id.in_(ids or ["-"])))).scalars()} if ids else {}
     creator = await user_names(db, {e.createdById})
-    return {"id": e.id, "name": e.name, "firmName": e.firmName, "assuranceLevel": e.assuranceLevel, "fy": e.fy,
+    return {"id": e.id, "name": e.name, "firmName": e.firmName, "assuranceLevel": e.assuranceLevel,
+            "assuranceLevelLabel": LEVELS.get(e.assuranceLevel, e.assuranceLevel), "fy": e.fy,
             "fyLocked": e.fy in locked, "status": e.status,
             "assessors": [_user_brief(users[i]) for i in ids if i in users],
             "createdBy": creator.get(e.createdById), "createdAt": _iso(e.createdAt),
             "queryCounts": counts or {"OPEN": 0, "ANSWERED": 0, "CLOSED": 0}}
-
-
-async def _query_counts(db: AsyncSession, partition: str) -> dict[str, dict]:
-    out: dict[str, dict] = defaultdict(lambda: {"OPEN": 0, "ANSWERED": 0, "CLOSED": 0})
-    for eid, st, n in (await db.execute(select(M.AssessorQuery.engagementId, M.AssessorQuery.status, func.count())
-                                        .where(M.AssessorQuery.partition == partition)
-                                        .group_by(M.AssessorQuery.engagementId, M.AssessorQuery.status))).all():
-        out[eid][st] = n
-    return out
 
 
 async def _current_result_ids(db: AsyncSession, partition: str, pairs: set[tuple[str, str]]) -> dict[tuple[str, str], str]:
@@ -170,13 +170,14 @@ def _entry(user: User, side: str, text: str, kind: str = "MESSAGE") -> dict:
 class EngagementIn(BaseModel):
     name: str = Field(min_length=3, max_length=200)
     firmName: str = Field(min_length=2, max_length=200)
-    assuranceLevel: str = Field("REASONABLE", pattern="^(LIMITED|REASONABLE)$")
+    assuranceLevel: str = Field("REASONABLE", pattern=LEVEL_PATTERN)
     fy: str = Field(pattern=r"^FY \d{4}-\d{2}$")
     assessorUserIds: list[str] = Field(min_length=1)
 
 
 class EngagementPatch(BaseModel):
-    status: str = Field(pattern="^(ACTIVE|CLOSED)$")
+    status: str | None = Field(None, pattern="^(ACTIVE|CLOSED)$")
+    assuranceLevel: str | None = Field(None, pattern=LEVEL_PATTERN)
 
 
 class TextIn(BaseModel):
@@ -203,8 +204,8 @@ async def list_engagements(ctx: EsgCtx = Depends(MANAGE), db: AsyncSession = Dep
                              .order_by(M.AssessorEngagement.createdAt.desc()))).scalars().all()
     rows = sorted(rows, key=lambda e: e.status != "ACTIVE")  # active first, newest first within
     locked = await _locked_fys(db, ctx.partition)
-    counts = await _query_counts(db, ctx.partition)
-    return [await _engagement_out(db, e, locked, counts.get(e.id)) for e in rows]
+    counts = await query_counts(db, ctx.partition)
+    return [await _engagement_out(db, e, locked, counts.engagement(e.id)) for e in rows]
 
 
 @router.post("/assurance/engagements")
@@ -231,11 +232,21 @@ async def patch_engagement(eid: str, body: EngagementPatch, ctx: EsgCtx = Depend
     e = await db.get(M.AssessorEngagement, eid)
     if e is None or e.partition != ctx.partition:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Engagement not found")
-    e.status = body.status
-    await audit(db, ctx.partition, ctx.user, "ENGAGEMENT_STATUS", "AssessorEngagement", e.id, {"status": body.status})
+    if body.status is None and body.assuranceLevel is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Say what to change: the status or the engagement type")
+    if body.status is not None and body.status != e.status:
+        await audit(db, ctx.partition, ctx.user, "ENGAGEMENT_STATUS", "AssessorEngagement", e.id, {"status": body.status},
+                    before={"status": e.status}, after={"status": body.status})
+        e.status = body.status
+        await db.flush()  # the next audit row chains onto this one
+    if body.assuranceLevel is not None and body.assuranceLevel != e.assuranceLevel:
+        await audit(db, ctx.partition, ctx.user, "ENGAGEMENT_LEVEL", "AssessorEngagement", e.id, {"name": e.name, "fy": e.fy},
+                    before={"assuranceLevel": e.assuranceLevel}, after={"assuranceLevel": body.assuranceLevel})
+        e.assuranceLevel = body.assuranceLevel
     await db.commit()
     await db.refresh(e)
-    return await _engagement_out(db, e, await _locked_fys(db, ctx.partition))
+    counts = await query_counts(db, ctx.partition)
+    return await _engagement_out(db, e, await _locked_fys(db, ctx.partition), counts.engagement(e.id))
 
 
 @router.get("/assurance/queries")
@@ -248,6 +259,13 @@ async def list_queries(engagementId: str | None = None, status_: str | None = Qu
         q = q.where(M.AssessorQuery.status == status_)
     rows = (await db.execute(q.order_by(M.AssessorQuery.createdAt.desc()))).scalars().all()
     return await _query_out_many(db, ctx.partition, list(rows))
+
+
+@router.get("/assurance/query-counts")
+async def assurance_query_counts(ctx: EsgCtx = Depends(MANAGE), db: AsyncSession = Depends(get_db)):
+    """Open (waiting for the company) and answered (waiting for the assessor) queries of the active
+    engagements: the same numbers the board dashboard, the board paper and the assessor see."""
+    return (await query_counts(db, ctx.partition)).summary()
 
 
 async def _own_query(db: AsyncSession, ctx: EsgCtx, qid: str) -> M.AssessorQuery:
@@ -330,28 +348,31 @@ async def my_engagements(ctx: EsgCtx = Depends(ASSURE), db: AsyncSession = Depen
         .order_by(M.AssessorEngagement.createdAt.desc()))).scalars().all()
     mine = [e for e in rows if ctx.user.id in (e.assessorUserIds or [])]
     locked = await _locked_fys(db, ctx.partition)
-    counts = await _query_counts(db, ctx.partition)
-    return [await _engagement_out(db, e, locked, counts.get(e.id)) | {"companyName": ctx.setting.companyName} for e in mine]
+    counts = await query_counts(db, ctx.partition)
+    return [await _engagement_out(db, e, locked, counts.engagement(e.id)) | {"companyName": ctx.setting.companyName} for e in mine]
 
 
 @router.get("/assessor/core")
 async def assessor_core(engagementId: str, ctx: EsgCtx = Depends(ASSURE), db: AsyncSession = Depends(get_db)):
     e = await _my_engagement(db, ctx, engagementId)
     core = await brsr_core(fy=e.fy, ctx=ctx, db=db)  # reporting logic; refuses unlocked FYs for assessors itself too
-    open_q = Counter(q.resultCode for q in (await db.execute(select(M.AssessorQuery).where(
-        M.AssessorQuery.engagementId == e.id, M.AssessorQuery.status != "CLOSED"))).scalars())
+    counts = await query_counts(db, ctx.partition)
     for a in core["attributes"]:
         for f in a["figures"]:
-            f["openQueries"] = open_q.get(f["resultCode"], 0)
+            n = counts.figure(e.id, f["resultCode"])
+            f["openQueries"], f["answeredQueries"] = n["OPEN"], n["ANSWERED"]
     await audit(db, ctx.partition, ctx.user, "ASSESSOR_VIEW_CORE", "AssessorEngagement", e.id, {"fy": e.fy})
     await db.commit()
-    return {"engagement": {"id": e.id, "name": e.name, "firmName": e.firmName, "fy": e.fy, "assuranceLevel": e.assuranceLevel},
-            "companyName": ctx.setting.companyName, **core}
+    return {"engagement": {"id": e.id, "name": e.name, "firmName": e.firmName, "fy": e.fy, "assuranceLevel": e.assuranceLevel,
+                           "assuranceLevelLabel": LEVELS.get(e.assuranceLevel, e.assuranceLevel)},
+            "queryCounts": counts.engagement(e.id), "companyName": ctx.setting.companyName, **core}
 
 
 @router.get("/assessor/evidence")
 async def assessor_evidence(engagementId: str, resultId: str, ctx: EsgCtx = Depends(ASSURE), db: AsyncSession = Depends(get_db)):
-    """Evidence files behind one figure (download via /evidence/{id}/download, which logs the access)."""
+    """Evidence files behind one figure. Open one with /evidence/{id}/view; /evidence/{id}/download works for
+    an assessor only when the company allows it (settings). Both log the access."""
+    from .core import VIEWABLE_TYPES
     e = await _my_engagement(db, ctx, engagementId)
     x = await db.get(M.EsgCalcResult, resultId)
     run = await db.get(M.EsgCalculationRun, x.runId) if x else None
@@ -376,6 +397,7 @@ async def assessor_evidence(engagementId: str, resultId: str, ctx: EsgCtx = Depe
         seen.add(ev.id)
         r = recs.get(rid)
         out.append({"id": ev.id, "originalName": ev.originalName, "mimeType": ev.mimeType, "sizeBytes": ev.sizeBytes, "sha256": ev.sha256,
+                    "viewable": ev.mimeType in VIEWABLE_TYPES,
                     "capturedAt": _iso(ev.capturedAt), "recordId": rid, "periodMonth": _iso(r.periodMonth) if r else None,
                     "siteName": sites.get(r.plantId, {}).get("name") if r else None,
                     "metricName": METRIC_BY_CODE.get(r.metricCode, {}).get("name") if r else None})
@@ -388,7 +410,7 @@ async def assessor_evidence(engagementId: str, resultId: str, ctx: EsgCtx = Depe
                          "justification": r.approvalJustification} for r in recs.values() if r.approvalReasonCode],
                        key=lambda o: (o["periodMonth"] or "", o["siteName"] or ""))
     return {"resultId": x.id, "resultCode": x.resultCode, "label": result_label(x.resultCode), "fy": x.fy,
-            "recordCount": len(ids), "evidence": out, "overrides": overrides}
+            "recordCount": len(ids), "evidence": out, "overrides": overrides, "canDownload": bool(ctx.setting.assessorDownloads)}
 
 
 @router.get("/assessor/overrides")
@@ -1146,17 +1168,17 @@ async def _save_template(db: AsyncSession, ctx: EsgCtx, name: str, fields: dict,
 def _check_map(fields: dict[str, str | None], metric_map: dict[str, str], columns: list[str] | None) -> None:
     unknown = [k for k in fields if k not in TARGET_FIELDS]
     if unknown:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown target field(s): {', '.join(unknown)}")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown target {noun(len(unknown), 'field')}: {', '.join(unknown)}")
     if columns is not None:
         missing = [f for f in REQUIRED_FIELDS if not fields.get(f)]
         if missing:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Map a source column to: {', '.join(missing)}")
         bad = [c for c in fields.values() if c and c not in columns]
         if bad:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Column(s) not in this file: {', '.join(bad)}")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{noun(len(bad), 'Column', 'Columns')} not in this file: {', '.join(bad)}")
     bad_m = [m for m in metric_map.values() if m and m not in METRIC_BY_CODE]
     if bad_m:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown metric code(s): {', '.join(bad_m)}")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown metric {noun(len(bad_m), 'code')}: {', '.join(bad_m)}")
 
 
 @router.get("/migration/templates")

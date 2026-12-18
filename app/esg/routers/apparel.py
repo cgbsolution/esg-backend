@@ -364,19 +364,19 @@ async def chem_suppliers(ctx: EsgCtx = Depends(chem()), db: AsyncSession = Depen
     by: dict[str, dict] = {}
     for code, conf, n in (await db.execute(select(EsgSupplierChemical.partnerCode, EsgSupplierChemical.conformance, func.count()).where(
             EsgSupplierChemical.partition == ctx.partition).group_by(EsgSupplierChemical.partnerCode, EsgSupplierChemical.conformance))).all():
-        by.setdefault(code, {"chemicals": 0, C_CONFORMANT: 0, C_NOT_FOUND: 0, C_NON_CONFORMANT: 0, C_UNSCREENED: 0, "tests": 0, "failed": 0})
+        by.setdefault(code, {"chemicals": 0, C_CONFORMANT: 0, C_NOT_FOUND: 0, C_NON_CONFORMANT: 0, Z.C_NEEDS_TEST: 0, C_UNSCREENED: 0, "tests": 0, "failed": 0})
         by[code]["chemicals"] += n
         by[code][conf] = by[code].get(conf, 0) + n
     for code, n, failed in (await db.execute(select(EsgSupplierWwTest.partnerCode, func.count(), func.count().filter(EsgSupplierWwTest.passed.is_(False)))
                                              .where(EsgSupplierWwTest.partition == ctx.partition).group_by(EsgSupplierWwTest.partnerCode))).all():
-        d = by.setdefault(code, {"chemicals": 0, C_CONFORMANT: 0, C_NOT_FOUND: 0, C_NON_CONFORMANT: 0, C_UNSCREENED: 0, "tests": 0, "failed": 0})
+        d = by.setdefault(code, {"chemicals": 0, C_CONFORMANT: 0, C_NOT_FOUND: 0, C_NON_CONFORMANT: 0, Z.C_NEEDS_TEST: 0, C_UNSCREENED: 0, "tests": 0, "failed": 0})
         d["tests"], d["failed"] = n, failed
     items = []
     for code, d in sorted(by.items()):
         p = parts.get(code)
         nc = [f for f in ((p.auditFindingSummary or {}).get("findings") or [] if p else []) if f.get("source") in Z.FINDING_SOURCES]
         items.append({"partnerCode": code, "partnerName": p.name if p else None, "category": p.category if p else None, "chemicals": d["chemicals"],
-                      "conformant": d[C_CONFORMANT], "notFound": d[C_NOT_FOUND], "nonConformant": d[C_NON_CONFORMANT],
+                      "conformant": d[C_CONFORMANT], "notFound": d[C_NOT_FOUND], "nonConformant": d[C_NON_CONFORMANT], "needsTest": d[Z.C_NEEDS_TEST],
                       "unscreened": d[C_UNSCREENED], "tests": d["tests"], "failedParameters": d["failed"], "findings": len(nc)})
     return {"items": items, "partners": [{"code": p.code, "name": p.name, "category": p.category} for p in sorted(parts.values(), key=lambda p: p.code)
                                          if p.side == "UPSTREAM"]}
@@ -387,7 +387,7 @@ async def chem_supplier(code: str, ctx: EsgCtx = Depends(chem()), db: AsyncSessi
     p = await _partner(db, ctx, code)
     chems = (await db.execute(select(EsgSupplierChemical).where(EsgSupplierChemical.partition == ctx.partition, EsgSupplierChemical.partnerCode == code)
                               .order_by(EsgSupplierChemical.productName))).scalars().all()
-    order = {C_NON_CONFORMANT: 0, C_NOT_FOUND: 1, C_UNSCREENED: 2, C_CONFORMANT: 3}
+    order = {C_NON_CONFORMANT: 0, Z.C_NEEDS_TEST: 1, C_NOT_FOUND: 2, C_UNSCREENED: 3, C_CONFORMANT: 4}
     chems = sorted(chems, key=lambda c: (order.get(c.conformance, 4), c.productName))
     tests = (await db.execute(select(EsgSupplierWwTest).where(EsgSupplierWwTest.partition == ctx.partition, EsgSupplierWwTest.partnerCode == code)
                               .order_by(EsgSupplierWwTest.sampleDate.desc(), EsgSupplierWwTest.parameter))).scalars().all()

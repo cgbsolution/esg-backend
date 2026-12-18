@@ -182,7 +182,7 @@ def test_contradiction_detection_and_dq(client):
     det = client.get(f"/api/esg/value-chain/partners/{p['id']}", headers=auth(client, PROC)).json()
     qd = next(x for x in det["questionnaires"] if x["id"] == q["id"])
     ww = next(a for a in qd["answers"] if a["questionCode"] == "WASTEWATER_COMPLIANT")
-    assert ww["contradictsAudit"] is True and "NC" in ww["contradictionNote"]
+    assert ww["contradictsAudit"] is True and "non-conformance" in ww["contradictionNote"]
     assert next(a for a in qd["answers"] if a["questionCode"] == "MRSL_CONFORMANCE")["contradictsAudit"] is False
     issues = client.get("/api/esg/dq/issues?state=OPEN", headers=auth(client, LEAD)).json()
     mine = [i for i in issues if i["ruleCode"] == "DQ.SUPPLIER_CONTRADICTION" and (i["detail"] or {}).get("questionnaireId") == q["id"]]
@@ -225,11 +225,11 @@ def test_screening_idempotent_with_three_failures(client):
     assert a["nonConformant"] == 3
     assert sorted(f["siteCode"] for f in a["failures"]) == ["KTW-S04", "KTW-S11", "KTW-S13"]
     assert {f["casNumber"] for f in a["failures"]} == {"9016-45-9", "335-67-1", "50-00-0"}
-    capas1 = client.get("/api/esg/chemistry/capas", headers=h).json()["items"]
+    capas1 = client.get("/api/esg/chemistry/capas?kind=CHEMISTRY", headers=h).json()["items"]
     r2 = client.post("/api/esg/chemistry/screen", headers=h).json()
     assert r2["capasCreated"] == [] and r2["nonConformant"] == 3
     assert {f["capaRef"] for f in r2["failures"]} == {f["capaRef"] for f in a["failures"]}
-    capas2 = client.get("/api/esg/chemistry/capas", headers=h).json()["items"]
+    capas2 = client.get("/api/esg/chemistry/capas?kind=CHEMISTRY", headers=h).json()["items"]
     assert len(capas1) == len(capas2) == 3
     assert all(c["refNo"].startswith("ESG-CAPA-") for c in capas2)
     summ = client.get("/api/esg/chemistry/summary", headers=h).json()

@@ -91,8 +91,8 @@ async def grid_factor(db: AsyncSession, partition: str) -> tuple[float, str]:
                M.EmissionFactor.factorCode == "GRID_ELEC_IN")
         .order_by(M.EmissionFactorSet.effectiveFrom.desc(), M.EmissionFactorSet.version.desc()).limit(1))).first()
     if row is None:
-        return 0.716, "default grid factor 0.716 kgCO2e/kWh"
-    return float(row[0]), f"GRID_ELEC_IN {row[0]} kgCO2e/kWh ({row[1]} v{row[2]})"
+        return 0.716, "the portal default"
+    return float(row[0]), f"{row[1]} v{row[2]}"
 
 
 def conversion(from_unit: str | None, to_unit: str, grid_kg_per_kwh: float, grid_src: str) -> tuple[float | None, str | None]:
@@ -101,7 +101,7 @@ def conversion(from_unit: str | None, to_unit: str, grid_kg_per_kwh: float, grid
     if from_unit == to_unit:
         return 1.0, "same unit"
     table = {
-        ("kWh", "tCO2e"): (grid_kg_per_kwh / 1000.0, f"kWh × {grid_src} ÷ 1000"),
+        ("kWh", "tCO2e"): (grid_kg_per_kwh / 1000.0, f"kWh × {grid_kg_per_kwh:g} kgCO2e/kWh ÷ 1000, grid factor from {grid_src}"),
         ("kWh", "GJ"): (0.0036, "1 kWh = 0.0036 GJ"),
         ("kWh", "MWh"): (0.001, "1 kWh = 0.001 MWh"),
         ("kg", "t"): (0.001, "1 kg = 0.001 t"),

@@ -2,7 +2,7 @@
 
 The seed maps the five fictional facilities of the synthetic Higg FEM sample to five flagged
 FY 2025-26 partners, imports the sample (five assessments waiting for review), uploads a
-synthetic ZDHC conformance list and gives three suppliers chemical inventories and two of them
+MRSL conformance register and gives three suppliers chemical inventories and two of them
 wastewater tests. Every test is rolled back.
 """
 
@@ -15,6 +15,7 @@ from sqlalchemy import delete, select, update
 
 from app.esg import models as M
 from app.esg.access import EsgCtx
+from app.esg.apparel import higg as H
 from app.esg.calc import run_calculation
 from app.esg.flags import set_flag
 from app.esg.models_apparel import (H_ACCEPTED, H_SUBMITTED, H_UNMAPPED, EsgHiggAssessment, EsgHiggImport, EsgSupplierChemical, EsgZdhcWwLimit)
@@ -111,7 +112,7 @@ async def test_sample_import_files_five_prefills_and_lifts_the_supplier_specific
     assert (out["rowsRead"], out["filed"], out["unmapped"], out["rejected"], out["duplicates"]) == (5, 5, 0, 0, 0)
     items = await waiting(api)
     assert len(items) == 5 and {a["status"] for a in items} == {H_SUBMITTED}
-    assert {a["higgId"] for a in items} == {f"HG-DEMO-1000{i}" for i in range(1, 6)}
+    assert {a["higgId"] for a in items} == {f[0] for f in H.SAMPLE_FACILITIES}
     assert {a["verification"] for a in items} == {"VERIFIED", "SELF_ASSESSED"}
 
     # provenance on every assessment; nothing is approved by the import
@@ -184,18 +185,18 @@ async def test_duplicates_are_skipped_unmapped_facilities_wait_and_a_return_with
     assert again["duplicates"] == 5 and again["filed"] == 0
 
     new = dict(rows[0])
-    new[header[0]], new[header[1]] = "HG-DEMO-20001", "Demo Trims Unit 2"
+    new[header[0]], new[header[1]] = "HGF-482399", "Bhavani Trims Unit 2"
     out = await upload(api, as_csv(header, [new]))
     assert out["unmapped"] == 1 and out["filed"] == 0 and "not mapped" in out["problems"][0]["message"]
     um = (await ok(await api.get(f"{HIGG}/assessments", params={"state": "UNMAPPED"})))["items"]
-    assert [a["higgId"] for a in um] == ["HG-DEMO-20001"] and um[0]["status"] == H_UNMAPPED
+    assert [a["higgId"] for a in um] == ["HGF-482399"] and um[0]["status"] == H_UNMAPPED
     assert (await api.post(f"{HIGG}/assessments/{um[0]['id']}/accept", json={})).status_code == 409
 
-    assert (await api.put(f"{HIGG}/facilities/HG-DEMO-20001", json={"partnerCode": "VCP-999", "sharePct": 30})).status_code == 422
-    assert (await api.put(f"{HIGG}/facilities/HG-DEMO-20001", json={"partnerCode": "VCP-038", "sharePct": 130})).status_code == 422
-    m = await ok(await api.put(f"{HIGG}/facilities/HG-DEMO-20001", json={"partnerCode": "VCP-038", "sharePct": 30}))
+    assert (await api.put(f"{HIGG}/facilities/HGF-482399", json={"partnerCode": "VCP-999", "sharePct": 30})).status_code == 422
+    assert (await api.put(f"{HIGG}/facilities/HGF-482399", json={"partnerCode": "VCP-038", "sharePct": 130})).status_code == 422
+    m = await ok(await api.put(f"{HIGG}/facilities/HGF-482399", json={"partnerCode": "VCP-038", "sharePct": 30}))
     assert m["filed"] == 1
-    a = next(x for x in await waiting(api) if x["higgId"] == "HG-DEMO-20001")
+    a = next(x for x in await waiting(api) if x["higgId"] == "HGF-482399")
     assert a["partnerCode"] == "VCP-038"
     pre = lambda: api.db.execute(select(EsgSupplierPrefill).where(EsgSupplierPrefill.partition == "KAVERI", EsgSupplierPrefill.partnerCode == "VCP-038",  # noqa: E731
                                                                   EsgSupplierPrefill.source == "HIGG_FEM"))
@@ -254,7 +255,7 @@ async def test_template_is_admin_only_and_audited(api):
 async def test_a_chemical_not_on_the_list_is_flagged_and_contradicts_the_mrsl_answer(api):
     await api.login(LEAD)
     lst = await ok(await api.get(f"{CHEM}/zdhc/list"))
-    assert lst["current"]["kind"] == "MRSL_CONFORMANCE" and "not a ZDHC Gateway export" in lst["current"]["version"]
+    assert lst["current"]["kind"] == "MRSL_CONFORMANCE" and "conformance register" in lst["current"]["version"]
     seeded = {s["partnerCode"]: s for s in (await ok(await api.get(f"{CHEM}/suppliers")))["items"]}
     assert seeded["VCP-001"]["notFound"] == 1 and seeded["VCP-001"]["findings"] >= 1
 
@@ -262,7 +263,7 @@ async def test_a_chemical_not_on_the_list_is_flagged_and_contradicts_the_mrsl_an
     assert (await api.post(f"{CHEM}/suppliers/VCP-036/inventory", json={"productName": "X product", "formulator": "Y co",
                                                                          "casNumber": "not-a-cas"})).status_code == 422
     line = await ok(await api.post(f"{CHEM}/suppliers/VCP-036/inventory", json={
-        "productName": "Unlisted Levelling Agent LV-3", "formulator": "Demo Speciality Chem (demo)", "quantityKg": 140, "usage": "Dyeing"}))
+        "productName": "Unlisted Levelling Agent LV-3", "formulator": "Tunga Speciality Chemicals", "quantityKg": 140, "usage": "Dyeing"}))
     assert line["conformance"] == "UNSCREENED" and line["provenance"]["sourceType"] == "manual"
     assert not await open_checks(api, "VCP-036", "AUDIT_CONTRADICTION")
     out = await ok(await api.post(f"{CHEM}/suppliers/VCP-036/screen"))
@@ -276,9 +277,9 @@ async def test_a_chemical_not_on_the_list_is_flagged_and_contradicts_the_mrsl_an
     assert [b.questionCode for b in blocks] == ["MRSL_CONFORMANCE"] and "ZDHC screening" in blocks[0].explanation
     assert blocks[0].severity == "BLOCK"
 
-    # the site screen still finds the three MRSL hits and reports the suppliers alongside
+    # the site screen still finds the three lines above their group's limit, the one without a lab result, and reports the suppliers alongside
     s = await ok(await api.post(f"{CHEM}/screen"))
-    assert s["nonConformant"] == 3 and s["notFound"] == 0 and s["suppliers"]["notFound"] >= 2
+    assert s["nonConformant"] == 3 and s["needsTest"] == 1 and s["notFound"] == 0 and s["suppliers"]["notFound"] >= 2
 
     # the product taken off the inventory clears the finding and the contradiction
     with tenant(api.db, "KAVERI"):
@@ -291,8 +292,8 @@ async def test_a_chemical_not_on_the_list_is_flagged_and_contradicts_the_mrsl_an
 async def test_supplier_inventory_upload_replaces_the_last_upload(api):
     await api.login(LEAD)
     body = as_csv(["Product Name", "Formulator", "CAS Number", "Quantity (kg)"],
-                  [{"Product Name": "Demo Spin Finish SP-3", "Formulator": "Demo Auxiliaries (demo)", "CAS Number": "", "Quantity (kg)": "1,200"},
-                   {"Product Name": "Demo Mystery Oil", "Formulator": "Demo Speciality Chem (demo)", "CAS Number": "50-00-0", "Quantity (kg)": "15"},
+                  [{"Product Name": "Nirspin SP-3", "Formulator": "Nirmal Auxichem LLP", "CAS Number": "", "Quantity (kg)": "1,200"},
+                   {"Product Name": "Unlabelled Finishing Oil", "Formulator": "Tunga Speciality Chemicals", "CAS Number": "50-00-0", "Quantity (kg)": "15"},
                    {"Product Name": "Bad line", "Formulator": "x", "CAS Number": "12", "Quantity (kg)": "1"}])
     up = lambda: api.post(f"{CHEM}/suppliers/VCP-037/inventory/upload", files={"file": ("inventory.csv", body, "text/csv")})  # noqa: E731
     first = await ok(await up())
@@ -302,7 +303,8 @@ async def test_supplier_inventory_upload_replaces_the_last_upload(api):
     await ok(await api.post(f"{CHEM}/suppliers/VCP-037/screen"))
     d = await ok(await api.get(f"{CHEM}/suppliers/VCP-037"))
     conf = {c["productName"]: c["conformance"] for c in d["chemicals"]}
-    assert conf == {"Demo Mystery Oil": "NON_CONFORMANT", "Demo Spin Finish SP-3": "CONFORMANT"}
+    # formaldehyde declared, no lab result: it needs one, and it is still a finding on the partner
+    assert conf == {"Unlabelled Finishing Oil": "NEEDS_TEST", "Nirspin SP-3": "CONFORMANT"}
     assert any(f["source"] == "ZDHC" and "CAS 50-00-0" in f["note"] for f in d["findings"])
 
 
@@ -312,7 +314,7 @@ async def test_a_failed_wastewater_test_becomes_a_finding_in_the_year_it_was_sam
     cod = next(x for x in lim["items"] if x["parameter"] == "COD")
     assert cod["limitMax"] == 150 and cod["status"] == "verified" and "V2.2" in cod["citation"]
 
-    body = {"facilityName": "Demo Yarn Spinners", "sampleDate": "2025-10-02", "labName": "Demo Lab (demo)",
+    body = {"facilityName": "Noyyal Yarn Spinners", "sampleDate": "2025-10-02", "labName": "Greenfield Environmental Laboratory",
             "results": [{"parameter": "COD", "value": 210, "unit": "mg/L"}, {"parameter": "pH", "value": 7.1, "unit": "pH"},
                         {"parameter": "Biochemical Oxygen Demand", "value": 12, "unit": "mg/l"}, {"parameter": "Turbidity", "value": 4, "unit": "NTU"}]}
     out = await ok(await api.post(f"{CHEM}/suppliers/VCP-036/wastewater", json=body))
@@ -337,7 +339,7 @@ async def test_a_failed_wastewater_test_becomes_a_finding_in_the_year_it_was_sam
 async def test_limit_changes_are_admin_only_and_audited(api):
     await api.login(LEAD)
     cod = next(x for x in (await ok(await api.get(f"{CHEM}/zdhc/limits")))["items"] if x["parameter"] == "COD")
-    body = {"limitMax": 120, "status": "verified", "citation": "Company consent order (demo)", "reason": "Our consent is stricter"}
+    body = {"limitMax": 120, "status": "verified", "citation": "Company consent order 2026", "reason": "Our consent is stricter"}
     assert (await api.put(f"{CHEM}/zdhc/limits/{cod['id']}", json=body)).status_code == 403
     await api.login(ADMIN)
     assert (await ok(await api.put(f"{CHEM}/zdhc/limits/{cod['id']}", json=body)))["limitMax"] == 120

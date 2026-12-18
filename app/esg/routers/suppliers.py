@@ -196,7 +196,16 @@ async def campaigns(ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_
         counts[q.campaignId][S.state_label(q)] += 1
     names = await user_names(db, {c.createdById for c in cams})
     fys = sorted({f for (f,) in (await db.execute(select(M.ValueChainPartner.fyLabel).where(M.ValueChainPartner.partition == ctx.partition).distinct())).all()})
-    return {"items": [_cam_out(c, dict(counts[c.id]), names) for c in cams], "fys": fys}
+    asked: dict[tuple, int] = {}
+    items = []
+    for c in cams:
+        key = (c.templateCode, c.templateVersion)
+        if key not in asked:
+            asked[key] = T.attribute_coverage(await S.definition(db, ctx.partition, *key))["asked"]
+        items.append({**_cam_out(c, dict(counts[c.id]), names), "attributesAsked": asked[key], "attributesTotal": len(T.ATTRIBUTES)})
+    dv = await S.default_version(db, ctx.partition)
+    return {"items": items, "fys": fys, "defaultVersion": dv,
+            "defaultAttributesAsked": T.attribute_coverage(await S.definition(db, ctx.partition, T.CODE, dv))["asked"]}
 
 
 async def _check(db: AsyncSession, ctx: EsgCtx, body: CampaignIn) -> tuple[int, list]:
@@ -206,8 +215,7 @@ async def _check(db: AsyncSession, ctx: EsgCtx, body: CampaignIn) -> tuple[int, 
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Reminders can be 1 to 90 days before the due date.")
     version = body.templateVersion
     if version is None:
-        latest = await S.latest_published(db, ctx.partition, T.CODE)
-        version = latest.version if latest else max(v for (c, v) in T.BUILT_IN if c == T.CODE)
+        version = await S.default_version(db, ctx.partition)
     row = await S.template_row(db, ctx.partition, T.CODE, version)
     if row is not None and row.status != T_PUBLISHED or row is None and (T.CODE, version) not in T.BUILT_IN:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Version {version} of the questionnaire is not published.")
@@ -239,6 +247,7 @@ async def preview(body: CampaignIn, ctx: EsgCtx = Depends(vc()), db: AsyncSessio
 @committed
 async def create_campaign(body: CampaignIn, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     version, partners = await _check(db, ctx, body)
+    await S.ensure_built_ins(db, ctx.partition, ctx.user.id)  # the version asked is stored, so it never changes under the campaign
     f = body.filter.model_dump(exclude_none=True)
     c = EsgSupplierCampaign(partition=ctx.partition, name=body.name.strip(), fy=body.fy, templateCode=T.CODE, templateVersion=version,
                             dueDate=body.dueDate, filterJson={**f, "flag": f.get("flag") if f.get("flag") != "ALL" else "NONE"},
@@ -262,6 +271,8 @@ async def campaign(cid: str, ctx: EsgCtx = Depends(vc()), db: AsyncSession = Dep
     out = _cam_out(c, dict(counts), names)
     out["managerNames"] = {k: names.get(v) for k, v in (c.managersJson or {}).items()}
     out["board"] = rows
+    out["attributes"] = T.attribute_coverage(await S.definition(db, ctx.partition, c.templateCode, c.templateVersion))
+    out["reminders"] = await S.reminder_plan(db, c, _now())
     if c.status == C_DRAFT:
         out["targets"] = [{"code": p.code, "name": p.name, "category": p.category, "sharePct": p.sharePct}
                           for p in await S.targets(db, ctx.partition, c.fy, c.filterJson or {})]
@@ -323,6 +334,7 @@ async def remind_now(cid: str, body: RemindIn, ctx: EsgCtx = Depends(vc()), db: 
 def _tpl_out(t: EsgQuestionnaireTemplate, names: dict | None = None, full: bool = False) -> dict:
     out = {"id": t.id, "code": t.code, "version": t.version, "title": t.title, "status": t.status, "note": t.note,
            "questions": len(T.questions(t.definitionJson)), "sections": len(t.definitionJson.get("sections", [])),
+           "attributesAsked": T.attribute_coverage(t.definitionJson)["asked"],
            "publishedAt": _iso(t.publishedAt), "publishedBy": (names or {}).get(t.publishedById), "fingerprint": T.fingerprint(t.definitionJson)}
     if full:
         out["definition"] = t.definitionJson
@@ -331,6 +343,7 @@ def _tpl_out(t: EsgQuestionnaireTemplate, names: dict | None = None, full: bool 
 
 @router.get("/templates")
 async def templates(ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
+    await S.ensure_built_ins(db, ctx.partition)  # a release can bring a new built-in version
     rows = (await db.execute(select(EsgQuestionnaireTemplate).where(EsgQuestionnaireTemplate.partition == ctx.partition)
                              .order_by(EsgQuestionnaireTemplate.code, EsgQuestionnaireTemplate.version.desc()))).scalars().all()
     names = await user_names(db, {t.publishedById for t in rows})
@@ -359,6 +372,7 @@ async def new_version(code: str, body: TemplateIn, ctx: EsgCtx = Depends(vc()), 
     errs = T.validate(body.definition)
     if errs:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {"message": errs[0], "errors": errs})
+    await S.ensure_built_ins(db, ctx.partition, ctx.user.id)  # so a new version never takes a built-in version's number
     top = (await db.execute(select(func.max(EsgQuestionnaireTemplate.version)).where(
         EsgQuestionnaireTemplate.partition == ctx.partition, EsgQuestionnaireTemplate.code == code))).scalar_one()
     if top is None:
@@ -406,8 +420,8 @@ async def retire(code: str, version: int, ctx: EsgCtx = Depends(vc()), db: Async
 async def translations(code: str = T.CODE, version: int | None = None, locale: str = Query("kn", pattern="^(hi|kn|ta)$"),
                        ctx: EsgCtx = Depends(vc()), db: AsyncSession = Depends(get_db)):
     if version is None:
-        latest = await S.latest_published(db, ctx.partition, code)
-        version = latest.version if latest else 2
+        version = await S.default_version(db, ctx.partition) if code == T.CODE else \
+            getattr(await S.latest_published(db, ctx.partition, code), "version", 1)
     defn = await S.definition(db, ctx.partition, code, version)
     have = await TR.existing(db, ctx.partition, code)
     names = await user_names(db, {t.reviewedById for t in have.values()})
@@ -530,7 +544,8 @@ async def review_detail(qid: str, ctx: EsgCtx = Depends(vc()), db: AsyncSession 
             e = ev.get(r.evidenceId) if r and r.evidenceId else None
             lr = last.get(x["code"])
             qs.append({"code": x["code"], "text": x["text"], "kind": x["kind"], "unit": x.get("unit"), "required": x.get("required"),
-                       "brsr": x.get("brsr"), "answer": S.fmt_answer(x, r) if r else None,
+                       "brsr": x.get("brsr"), "attribute": T.attribute_of(x), "derived": T.is_derived(x),
+                       "answer": S.fmt_answer(x, r) if r else None,
                        "entered": f"{r.enteredValue} {r.enteredUnit}" if r and r.enteredUnit and r.enteredUnit != x.get("unit") else None,
                        "numericValue": r.numericValue if r else None, "answerText": r.answer if r else None,
                        "prefillSource": r.prefillSource if r else None,
@@ -547,7 +562,7 @@ async def review_detail(qid: str, ctx: EsgCtx = Depends(vc()), db: AsyncSession 
             "attestation": {"name": q.attestName, "designation": q.attestDesignation, "at": _iso(q.attestedAt), "ip": q.attestIp,
                             "contact": contact.email if contact else None},
             "submittedAt": _iso(q.submittedAt), "reviewedBy": names.get(q.reviewedById), "reviewedAt": _iso(q.reviewedAt),
-            "reviewNote": q.reviewNote, "sections": sections,
+            "reviewNote": q.reviewNote, "sections": sections, "attributes": T.attribute_coverage(defn, plain),
             "flags": {"open": sum(1 for a in found if a.status == "OPEN"),
                       "blocking": sum(1 for a in found if a.status == "OPEN" and a.severity == C.BLOCK), "rulesVersion": C.RULES_VERSION},
             "reasonCodes": REASON_CODES, "minJustification": S.MIN_JUSTIFICATION}

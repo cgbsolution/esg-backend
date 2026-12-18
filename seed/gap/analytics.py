@@ -92,10 +92,10 @@ async def seed(db: AsyncSession, t: Tenant) -> str:
     plan = [x.id for x in projects if x.status in ("APPROVED", "IN_PROGRESS", "DONE") and x.abatementUnit == "tCO2e"]
     every = [x.id for x in projects if x.abatementUnit == "tCO2e"]
     wanted = [
-        ("Approved plan to 2030", "Projects already approved or under way; production 4 % and turnover 8 % a year; grid factor 1.5 % lower each year.",
+        ("Approved plan to 2030", "Projects already approved or under way; production 4% and turnover 8% a year; grid factor 1.5% lower each year.",
          {"horizonYear": 2030, "productionGrowthPct": 4, "turnoverGrowthPct": 8, "projectIds": plan,
           "gridFactor": {"mode": "TREND", "trendPct": -1.5}}, True),
-        ("Full lever set with PPA to 2035", "Every project including the green-power PPA, and renewable electricity at 60 % by 2030 and 80 % by 2035.",
+        ("Full lever set with PPA to 2035", "Every project including the green-power PPA, and renewable electricity at 60% by 2030 and 80% by 2035.",
          {"horizonYear": 2035, "productionGrowthPct": 4, "turnoverGrowthPct": 8, "projectIds": every,
           "gridFactor": {"mode": "TREND", "trendPct": -1.5}, "reShare": [{"year": 2030, "pct": 60}, {"year": 2035, "pct": 80}]}, False),
     ]

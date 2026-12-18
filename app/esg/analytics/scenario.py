@@ -24,6 +24,8 @@ import hashlib
 import json
 from decimal import ROUND_HALF_EVEN, Decimal
 
+from ..formatting import noun
+
 ENGINE_VERSION = 1
 D = Decimal
 ZERO, ONE, HUNDRED = D(0), D(1), D(100)
@@ -113,10 +115,10 @@ def normalise(assumptions: dict) -> dict:
         out_grid["path"] = [{"year": y, "value": v} for y, v in pts]
     re = sorted({int(p["year"]): str(dec(p["pct"])) for p in a.get("reShare") or []}.items())
     if any(not (ZERO <= D(v) <= HUNDRED) for _, v in re):
-        raise ScenarioError("A renewable share is between 0 and 100 %.")
+        raise ScenarioError("A renewable share is between 0 and 100%.")
     for k in ("productionGrowthPct", "turnoverGrowthPct"):
         if dec(a.get(k) or 0) <= -100:
-            raise ScenarioError("Growth must be above −100 % a year.")
+            raise ScenarioError("Growth must be above −100% a year.")
     return {
         "horizonYear": horizon,
         "productionGrowthPct": str(dec(a.get("productionGrowthPct") or 0)),
@@ -168,7 +170,7 @@ def project(base: dict, assumptions: dict, projects: list[dict], targets: list[d
     chosen = [p for p in projects if p["id"] in set(a["projectIds"])]
     missing = sorted(set(a["projectIds"]) - {p["id"] for p in chosen})
     if missing:
-        raise ScenarioError(f"Unknown project(s): {', '.join(missing)}.")
+        raise ScenarioError(f"Unknown {noun(len(missing), 'project')}: {', '.join(missing)}.")
 
     def factor_ratio(n: int, year: int) -> Decimal:
         if grid["mode"] == "TREND":

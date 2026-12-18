@@ -100,7 +100,7 @@ async def targets(db: AsyncSession, partition: str, horizon: int) -> list[dict]:
     out = []
     for t in (await db.execute(select(M.EsgTarget).where(M.EsgTarget.partition == partition))).scalars():
         if "S1" in t.scopeCoverage and "S2" in t.scopeCoverage and fy_start(t.nearTermYear) + 1 <= horizon:
-            out.append({"code": t.code, "label": f"{t.name}: −{t.nearTermReductionPct:g} % from {t.baseYear}", "metric": "S12_LB",
+            out.append({"code": t.code, "label": f"{t.name}: −{t.nearTermReductionPct:g}% from {t.baseYear}", "metric": "S12_LB",
                         "fy": t.nearTermYear, "value": str(round(Decimal(str(t.baseValue)) * (1 - Decimal(str(t.nearTermReductionPct)) / 100), 3)),
                         "direction": "DECREASE", "source": "Climate target"})
     for o in (await db.execute(select(M.EsgObjective).where(M.EsgObjective.partition == partition,

@@ -3,21 +3,26 @@
 Deterministic (fixed RNG seed), idempotent (--reset), parameterised.
 
     python -m scripts.setup_db                              # once: tables and catalogues
-    python -m seed.esg_demo.generate --reset                     # the first demo company, 39 months
+    python -m seed.esg_demo.generate --reset                     # the first demo company, up to today
     python -m seed.esg_demo.generate --reset --tenant page-demo  # the second one
+    ESG_SEED_AS_OF=2026-12-18 python -m seed.esg_demo.generate --reset   # as it stood on that day
+
+Every date is placed relative to the as-of date (seed/clock.py): three years of locked history, the
+month before last in review, last month being entered, this month not started. Every value carries the
+history it would have had: submitted and approved a few days after its month ended (audit trail
+included), and every billed value has its bill.
 
 Everything here is FICTIONAL: company, towns, people, suppliers, labs, peers,
-figures. Bills use a generic layout with no utility or vendor names/logos.
-Names, branding and sites come from seed/tenants/<tenant>/. It only ever writes
-rows of that tenant.
+figures, and the issuers on the bills. Names, branding and sites come from
+seed/tenants/<tenant>/. It only ever writes rows of that tenant.
 
 Injected data-quality defects (each caught by a named rule in app/esg/dq.py):
   1 missing water-meter month              -> DQ.COMPLETENESS
-  2 10× kWh spike                           -> DQ.UNIT_SCALE
-  3 MWh entered where kWh expected          -> DQ.UNIT_SCALE
+  2 kWh spike (12×), typed from a meter, no bill -> DQ.UNIT_SCALE, DQ.EVIDENCE_MISSING
+  3 MWh entered where kWh expected (Unit 01) -> DQ.UNIT_SCALE (the bill says kWh)
   4 duplicate bill uploaded twice           -> DQ.DUPLICATE_EVIDENCE
   5 diesel with zero DG run-hours           -> DQ.DIESEL_DG_HOURS
-  6 factor set changed mid-year (1 Oct)     -> DQ.FACTOR_DRIFT
+  6 (retired: factor sets now follow the CEA database year by year)
   7 restatement of a locked month           -> DQ.RESTATEMENT
   8 supplier answer contradicts site audit  -> DQ.SUPPLIER_CONTRADICTION
   9 manhours missing for one month          -> DQ.DENOMINATOR_MISSING (LTIFR "cannot be computed")
@@ -47,7 +52,7 @@ from app.core.security import hash_password
 from app.esg import models as M
 from app.esg.access import audit, fy_of
 from app.esg.calc import run_calculation
-from app.esg.catalog import FACTOR_SET_CODE, METRIC_BY_CODE, factor_rows
+from app.esg.catalog import FACTOR_SET_CODE, METRIC_BY_CODE, factor_rows, factor_set_name, factor_years
 from app.esg.dq import run_dq
 from app.esg.restate import carry_out
 from app.esg.rbac import ensure_rbac
@@ -57,13 +62,14 @@ from app.models.plant import Plant
 from app.models.safety import SafetyReturn
 from app.esg.models_all import ALL_TABLES
 from app.models.user import User, UserRole
-from seed import tenants
+from seed import clock, tenants
+from seed.esg_demo import documents as D
 
 T = tenants.load("ktw")  # replaced by --tenant
 PARTITION, COMPANY = T.partition, T.companyName
 PASSWORD = "demo123"
 UTC = timezone.utc
-START = date(2023, 4, 1)
+START = clock.seed_start()
 
 FIRST = ["Lakshmi", "Suresh", "Meera", "Arvind", "Kavya", "Ravi", "Divya", "Prakash", "Anitha", "Manoj", "Shruthi", "Ganesh",
          "Pooja", "Vinod", "Rekha", "Harish", "Nandita", "Kiran", "Sowmya", "Rajesh", "Bhavana", "Deepa", "Mohan", "Asha",
@@ -88,7 +94,18 @@ class Gen:
         os.makedirs(self.evidence_dir, exist_ok=True)
         os.makedirs(os.path.join(data_dir, "demo-uploads"), exist_ok=True)
         self.ai_fixtures: dict[str, dict] = {}
-        self.now = datetime.now(UTC)
+        # "Now" in the sample: the morning of the as-of date (never later than the real clock)
+        self.now = min(clock.at(clock.as_of(), 9, 30), datetime.now(UTC))
+        self.events: list[tuple] = []  # history for the audit trail: (when, actor, action, entity, entityId, detail)
+
+    def when(self, m: date, lo: int, hi: int, hour: tuple[int, int] = (10, 17)) -> datetime:
+        """A working-hours moment lo..hi days after month m ends, never after "now"."""
+        d = first_of(m, 1) + timedelta(days=self.rng.randint(lo, hi))
+        t = clock.at(d, self.rng.randint(*hour), self.rng.choice((0, 10, 20, 30, 40, 50)))
+        return min(t, self.now - timedelta(minutes=self.rng.randint(30, 600)))
+
+    def log(self, when: datetime, actor, action: str, entity: str, entity_id: str | None, detail: dict | None) -> None:
+        self.events.append((when, actor, action, entity, entity_id, detail))
 
     # ── helpers ──
     def name(self) -> str:
@@ -103,12 +120,44 @@ class Gen:
         return self.months[-1]
 
     @property
-    def review_month(self) -> date:  # the month in IN_REVIEW with injected defects (Apr 2026 by default)
+    def review_month(self) -> date:  # the month in IN_REVIEW with injected defects (two before the as-of month)
         return self.months[-3]
 
     @property
-    def entry_month(self) -> date:  # F1 month (May 2026)
+    def entry_month(self) -> date:  # the month being entered (last month)
         return self.months[-2]
+
+
+# The close cadence: a month's data is due on the 20th of the next month, checked the month after,
+# and the month is locked on the 10th of the third month (September is locked on 10 December).
+DUE_DAY = 20
+
+
+def due_date(m: date) -> date:
+    return first_of(m, 1) + timedelta(days=DUE_DAY - 1)
+
+
+def lock_time(m: date) -> datetime:
+    return clock.at(first_of(m, 3) + timedelta(days=9), 17, 30)
+
+
+def write_history(db, events: list[tuple]) -> int:
+    """The audit trail of the sample history, chained exactly as access.audit() chains a live row."""
+    import json as _json
+
+    prev = None
+    n = 0
+    for when, actor, action, entity, entity_id, detail in sorted(events, key=lambda e: (e[0], e[2], e[4] or "")):
+        body = {"p": prev, "a": action, "e": entity, "i": entity_id, "u": actor.id if actor else "system", "d": detail, "t": when.isoformat()}
+        if actor is not None:
+            body["r"] = actor.role
+        h = hashlib.sha256(_json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+        db.add(M.EsgAuditLog(partition=PARTITION, actorId=actor.id if actor else None, actorLabel=actor.name if actor else "system",
+                             action=action, entity=entity, entityId=entity_id, detailJson=detail, actorRole=actor.role if actor else None,
+                             prevHash=prev, hash=h, createdAt=when))
+        prev = h
+        n += 1
+    return n
 
 
 async def reset(db) -> None:
@@ -146,33 +195,6 @@ async def reset(db) -> None:
     await db.flush()
 
 
-def bill_pdf(site_code: str, consumer: str, month: date, kwh: float, kva: float, amount: float) -> bytes:
-    from fpdf import FPDF
-
-    end = first_of(month, 1) - timedelta(days=1)
-    pdf = FPDF(format="A4")
-    pdf.set_creation_date(datetime(2026, 7, 1, tzinfo=UTC))
-    pdf.add_page()
-    pdf.set_font("Helvetica", "B", 15)
-    pdf.cell(0, 10, "ELECTRICITY SUPPLY BILL - HT INDUSTRIAL (SYNTHETIC DEMO)", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font("Helvetica", "", 10)
-    pdf.cell(0, 6, "Generic layout for demonstration only - no utility name or logo.", new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(4)
-    pdf.set_font("Helvetica", "", 12)
-    rows = [
-        ("Consumer No", consumer),
-        ("Premises", f"{COMPANY} - site {site_code}"),
-        ("Billing period", f"{month:%d-%b-%Y} to {end:%d-%b-%Y}"),
-        ("Units consumed (kWh)", f"{kwh:,.0f}"),
-        ("Recorded demand (kVA)", f"{kva:,.0f}"),
-        ("Amount payable (INR)", f"{amount:,.2f}"),
-    ]
-    for k, v in rows:
-        pdf.cell(70, 9, k + ":", border=1)
-        pdf.cell(0, 9, v, border=1, new_x="LMARGIN", new_y="NEXT")
-    return bytes(pdf.output())
-
-
 async def main(args) -> None:
     data_dir = os.environ.get("ESG_DATA_DIR") or os.path.abspath(os.path.join(os.path.dirname(__file__), "out"))
     os.environ.setdefault("ESG_DATA_DIR", data_dir)
@@ -202,10 +224,14 @@ async def main(args) -> None:
             db.add(p)
             await db.flush()
             s["id"] = p.id
+            # where discharged water goes: ZLD sites discharge nothing; units with an ETP discharge treated
+            # effluent to the river under their consent; the rest send it to the town sewer (a third party)
+            to, level = (None, None) if s["zld"] else ("SURFACE", "TERTIARY") if s["etp"] else (
+                ("THIRD_PARTY", "SECONDARY") if s["type"] == "MANUFACTURING" else ("THIRD_PARTY", "NONE"))
             db.add(M.EsgSiteProfile(plantId=p.id, partition=PARTITION, siteType=s["type"], town=s["town"], state=s["state"],
                                     latitude=round(rng.uniform(10.5, 15.5), 4), longitude=round(rng.uniform(76.0, 79.5), 4),
                                     hasZld=s["zld"], hasRooftopSolar=s["solar"], hasGreenPpa=s["ppa"], usesFurnaceOil=s["fo"],
-                                    headcount=s["hc"]))
+                                    headcount=s["hc"], dischargeTo=to, dischargeTreatment=level))
         by_code = {s["code"]: s for s in sites}
         mfg = [s for s in sites if s["type"] == "MANUFACTURING"]
         co = by_code[T.code("CO")]
@@ -243,33 +269,42 @@ async def main(args) -> None:
         # ── periods ──
         periods: dict[date, M.EsgReportingPeriod] = {}
         for m in g.months:
-            if m < g.review_month:
+            # a month is locked on its lock date; before that (as of the 1st to the 9th) last-but-two month is
+            # fully approved and waiting for its lock
+            if m < g.review_month and lock_time(m) <= g.now:
                 st = M.PERIOD_LOCKED
-            elif m == g.review_month:
+            elif m <= g.review_month:
                 st = M.PERIOD_IN_REVIEW
             else:
                 st = M.PERIOD_OPEN
             p = M.EsgReportingPeriod(partition=PARTITION, fy=fy_of(m), periodMonth=m, status=st,
-                                     lockedAt=g.now if st == M.PERIOD_LOCKED else None, lockedById=users["lead"].id if st == M.PERIOD_LOCKED else None)
+                                     lockedAt=lock_time(m) if st == M.PERIOD_LOCKED else None,
+                                     lockedById=users["lead"].id if st == M.PERIOD_LOCKED else None)
             db.add(p)
             periods[m] = p
         await db.flush()
 
-        # ── factor sets: v1 from start, v2 from 1 Oct of the last complete FY (defect #6) ──
-        fy_last_complete = date(g.review_month.year - 1 if g.review_month.month >= 4 else g.review_month.year - 2, 4, 1)
-        switch = date(fy_last_complete.year, 10, 1)
-        v1 = M.EmissionFactorSet(partition=PARTITION, code=FACTOR_SET_CODE, version=1, name="India generic set v1", source="Generic demo set",
-                                 effectiveFrom=START, effectiveTo=switch, status=M.FACTOR_PUBLISHED, publishedById=users["lead"].id, publishedAt=g.now,
-                                 notes="Generic demo values in realistic ranges — verify against current CEA / IPCC publications before filing.")
-        v2 = M.EmissionFactorSet(partition=PARTITION, code=FACTOR_SET_CODE, version=2, name="India generic set v2 (grid factor update)",
-                                 source="Generic demo set", effectiveFrom=switch, status=M.FACTOR_PUBLISHED, publishedById=users["lead"].id,
-                                 publishedAt=g.now, supersedesId=None, notes="Mid-year update of the grid and diesel factors effective 1 Oct.")
-        db.add_all([v1, v2])
-        await db.flush()
-        for fs, ver in ((v1, 1), (v2, 2)):
-            for row in factor_rows(ver):
+        # ── factor sets: one per financial year of the CEA CO2 Baseline Database (see catalog.CEA_GRID) ──
+        fy_last_complete = date(clock.fy_start(clock.as_of()).year - 1, 4, 1)
+        prev_set = None
+        years = factor_years(START.year, clock.as_of())
+        for ver, (start_year, _grid, cea_ver, published) in enumerate(years, start=1):
+            eff = date(start_year, 4, 1)
+            nxt = years[ver][0] if ver < len(years) else None
+            pub_at = min(clock.at(published, 15, 0), g.now - timedelta(hours=2))
+            fs = M.EmissionFactorSet(partition=PARTITION, code=FACTOR_SET_CODE, version=ver, name=factor_set_name(start_year, cea_ver),
+                                     source=f"CEA CO2 Baseline Database v{cea_ver}; IPCC 2006 Guidelines; IPCC AR5 GWP100; IMF WEO",
+                                     effectiveFrom=eff, effectiveTo=date(nxt, 4, 1) if nxt else None, status=M.FACTOR_PUBLISHED,
+                                     publishedById=users["admin"].id, publishedAt=pub_at, supersedesId=prev_set.id if prev_set else None,
+                                     approvalReason=f"CEA CO2 Baseline Database version {cea_ver} published the grid emission factor used for "
+                                                    f"{clock.fy_of_start_year(start_year)}.")
+            db.add(fs)
+            await db.flush()
+            for row in factor_rows(ver, start_year=START.year, as_of=clock.as_of()):
                 db.add(M.EmissionFactor(setId=fs.id, **row))
-        v2.supersedesId = v1.id
+            g.log(pub_at, users["admin"], "FACTOR_SET_PUBLISH", "EmissionFactorSet", fs.id,
+                  {"changed": 1, "fys": [clock.fy_of_start_year(start_year)], "reason": fs.approvalReason})
+            prev_set = fs
 
         # ── activity records ──
         records: list[M.EsgActivityRecord] = []
@@ -384,18 +419,30 @@ async def main(args) -> None:
             sc = s["code"].split("-")[1].lower()
             mk = maker or users.get(f"maker_{sc}", system)
             ck = checker if checker is not None else (users.get(f"checker_{sc}", users["lead"]) if status == M.REC_APPROVED else None)
+            # entered before the 20th of the next month, checked within a few weeks, always before the month was locked
+            sub = g.when(m, 3, DUE_DAY - 1)
+            rev = None
+            if status == M.REC_APPROVED:
+                rev = min(sub + timedelta(days=rng.randint(2, 24), hours=rng.randint(0, 5)), g.now - timedelta(minutes=rng.randint(20, 300)))
+                if periods[m].status == M.PERIOD_LOCKED:
+                    rev = min(rev, lock_time(m) - timedelta(hours=rng.randint(4, 72)))
+                rev = max(rev, sub + timedelta(minutes=30))
+            origin = "legacy_import" if source == "IMPORT" else "manual"
             r = M.EsgActivityRecord(
                 id=uuid4().hex,  # assigned now: tasks point at it before the flush
                 partition=PARTITION, plantId=s["id"], periodId=periods[m].id, periodMonth=m, metricCode=metric, value=value,
                 unit=u, normalisedValue=norm, normalisedUnit=canon, conversionNote=note, sourceType=source,
                 sourceRef=None, makerId=mk.id, checkerId=ck.id if ck else None, status=status,
                 aiAssisted=ai is not None, aiFieldsJson=ai, comment=comment, taskId=task, isCurrent=True,
-                origin="legacy_import" if source == "IMPORT" else "manual", ingestedById=mk.id, ingestedAt=g.now,
-                createdAt=g.now, submittedAt=g.now, reviewedAt=g.now if status == M.REC_APPROVED else None,
+                origin=origin, ingestedById=mk.id, ingestedAt=sub, createdAt=sub, submittedAt=sub, reviewedAt=rev,
             )
             db.add(r)
             records.append(r)
             values[(s["id"], m, metric)] = norm
+            g.log(sub, mk, "RECORD_SUBMIT", "EsgActivityRecord", r.id,
+                  {"taskId": task, "value": value, "unit": u, "aiAssisted": ai is not None, "origin": origin, "flags": []})
+            if rev is not None:
+                g.log(rev, ck, "RECORD_APPROVE", "EsgActivityRecord", r.id, {"taskId": task, "comment": None})
             return r
 
         def source_of(metric: str) -> str:
@@ -404,6 +451,32 @@ async def main(args) -> None:
             if metric.startswith("WASTE_") and metric not in ("WASTE_FABRIC_T", "WASTE_PACKAGING_T"):
                 return "IMPORT"
             return "METER"
+
+        def waste_routes(s: dict, m: date) -> None:
+            """The other waste streams of a manufacturing month, and where every tonne went (generated = recovered + disposed)."""
+            k = int(s["code"][-2:])
+            add_rec(s, m, "WASTE_PLASTIC_T", round(0.42 * rng.uniform(0.9, 1.1), 3), source="IMPORT")  # film and poly-bags
+            add_rec(s, m, "WASTE_BIOMEDICAL_T", round(0.004 * rng.uniform(0.8, 1.2), 4), source="IMPORT")  # first-aid room
+            if m.month in (3, 9):
+                add_rec(s, m, "WASTE_BATTERY_T", round(0.06 * rng.uniform(0.8, 1.2), 3), source="IMPORT")  # UPS and forklift batteries
+            if m.month in (1, 7) and k % 4 == 2:
+                add_rec(s, m, "WASTE_CND_T", round(rng.uniform(6, 14), 2), source="IMPORT")  # civil works
+            v = lambda c: values.get((s["id"], m, c), 0.0)  # noqa: E731
+            fp, pl = v("WASTE_FABRIC_T") + v("WASTE_PACKAGING_T"), v("WASTE_PLASTIC_T")
+            haz, bm = v("WASTE_HAZARDOUS_T"), v("WASTE_BIOMEDICAL_T")
+            recycled = round(fp * 0.86 + v("WASTE_EWASTE_T") + v("WASTE_BATTERY_T") + pl * 0.9, 3)
+            reused = round(fp * 0.04, 3)
+            add_rec(s, m, "WASTE_RECYCLED_T", recycled, source="IMPORT")
+            add_rec(s, m, "WASTE_REUSED_T", reused, source="IMPORT")
+            if s["etp"]:
+                add_rec(s, m, "WASTE_COPROCESSED_T", v("WASTE_ETP_SLUDGE_T"), source="IMPORT")
+            add_rec(s, m, "WASTE_INCINERATED_T", round(haz * 0.4 + bm, 4), source="IMPORT")
+            if v("WASTE_CND_T"):
+                add_rec(s, m, "WASTE_OTHER_DISPOSAL_T", v("WASTE_CND_T"), source="IMPORT")
+            # the rest goes to the secured landfill, so the month balances to the kilogram
+            gen = fp + pl + haz + bm + v("WASTE_EWASTE_T") + v("WASTE_BATTERY_T") + v("WASTE_CND_T") + v("WASTE_ETP_SLUDGE_T")
+            handled = recycled + reused + v("WASTE_COPROCESSED_T") + round(haz * 0.4 + bm, 4) + v("WASTE_CND_T")
+            add_rec(s, m, "WASTE_LANDFILL_T", round(max(gen - handled, 0.0), 4), source="IMPORT")
 
         hist_months = [m for m in g.months if m < g.review_month]
         for s in sites:
@@ -417,16 +490,11 @@ async def main(args) -> None:
                         add_rec(s, m, metric, synth(s, m, metric), source="IMPORT")
                     if m.month in (6, 12):
                         add_rec(s, m, "WASTE_EWASTE_T", synth(s, m, "WASTE_EWASTE_T"), source="IMPORT")
-                    gen_t = sum(values.get((s["id"], m, x), 0) for x in ("WASTE_FABRIC_T", "WASTE_PACKAGING_T", "WASTE_ETP_SLUDGE_T", "WASTE_HAZARDOUS_T", "WASTE_EWASTE_T"))
-                    add_rec(s, m, "WASTE_RECYCLED_T", round((values[(s["id"], m, "WASTE_FABRIC_T")] + values[(s["id"], m, "WASTE_PACKAGING_T")]) * 0.86, 2), source="IMPORT")
-                    if s["etp"]:
-                        add_rec(s, m, "WASTE_COPROCESSED_T", values[(s["id"], m, "WASTE_ETP_SLUDGE_T")], source="IMPORT")
-                    add_rec(s, m, "WASTE_LANDFILL_T", round(gen_t * 0.06, 2), source="IMPORT")
-                    add_rec(s, m, "WASTE_INCINERATED_T", round(values[(s["id"], m, "WASTE_HAZARDOUS_T")] * 0.4, 2), source="IMPORT")
+                    waste_routes(s, m)
                     if m.month in (5, 11) and int(s["code"][-2:]) % 4 == 1:
                         add_rec(s, m, "REFRIGERANT_KG", round(rng.uniform(4, 14), 1), source="MANUAL")
                     add_rec(s, m, "TRAINING_HOURS_H", round(s["hc"] * rng.uniform(0.9, 1.4)), source="MANUAL", maker=users["hr"])
-                    add_rec(s, m, "PERM_DISABILITY_COUNT", 1.0 if (s["code"] == T.code("S07") and m == date(2024, 9, 1)) else 0.0, source="MANUAL")
+                    add_rec(s, m, "PERM_DISABILITY_COUNT", 1.0 if (s["code"] == T.code("S07") and m == first_of(START, 17)) else 0.0, source="MANUAL")
                     add_rec(s, m, "NEAR_MISS_COUNT", float(rng.randint(6, 22)), source="MANUAL")
             # EPR plastic at the corporate office
         for m in hist_months:
@@ -436,13 +504,13 @@ async def main(args) -> None:
         fys = sorted({fy_of(m) for m in g.months})
         for m in g.months:
             if m.month in (6, 9, 12, 3) and m < g.entry_month:
-                y = int(fy_of(m).split()[1][:4]) - 2023
+                y = int(fy_of(m).split()[1][:4]) - START.year
                 add_rec(co, m, "REVENUE_INR", round(1.21e10 * (1.08 ** y) * season(m, 0.06) * rng.uniform(0.97, 1.03), -5),
                         source="IMPORT", maker=users["fin"], checker=users["lead"])
         for m in g.months:
             if m.month != 3 or m >= g.review_month:
                 continue
-            y = int(fy_of(m).split()[1][:4]) - 2023
+            y = int(fy_of(m).split()[1][:4]) - START.year
             gr = 1.05 ** y
             total_hc = sum(s["hc"] for s in sites)
             hcv = {
@@ -484,9 +552,25 @@ async def main(args) -> None:
                 for metric in plant_metrics(s):
                     t = M.EsgDataTask(partition=PARTITION, plantId=s["id"], periodId=periods[m].id, periodMonth=m, metricCode=metric,
                                       assigneeId=users[f"maker_{sc}"].id, checkerId=users[f"checker_{sc}"].id,
-                                      dueDate=first_of(m, 1) + timedelta(days=6), status=M.TASK_OPEN)
+                                      dueDate=due_date(m), status=M.TASK_OPEN)
                     db.add(t)
                     task_rows[(s["id"], m, metric)] = t
+        # a month past its review and not yet at its lock date: its tasks are all approved, ready to lock
+        ready = [m for m in g.months if m < g.review_month and periods[m].status != M.PERIOD_LOCKED]
+        site_of = {s["id"]: s for s in sites}
+        for r in records:
+            if r.periodMonth not in ready or r.status != M.REC_APPROVED or r.taskId or r.plantId not in site_of:
+                continue
+            s = site_of[r.plantId]
+            if r.metricCode not in plant_metrics(s):
+                continue
+            sc = s["code"].split("-")[1].lower()
+            t = M.EsgDataTask(id=uuid4().hex, partition=PARTITION, plantId=s["id"], periodId=periods[r.periodMonth].id, periodMonth=r.periodMonth,
+                              metricCode=r.metricCode, assigneeId=users[f"maker_{sc}"].id, checkerId=users[f"checker_{sc}"].id,
+                              dueDate=due_date(r.periodMonth), status=M.TASK_APPROVED, currentRecordId=r.id)
+            db.add(t)
+            r.taskId = t.id
+            task_rows[(s["id"], r.periodMonth, r.metricCode)] = t
         await db.flush()
 
         rm = g.review_month
@@ -502,7 +586,7 @@ async def main(args) -> None:
 
         evidence_rows: list[M.EsgEvidence] = []
 
-        def store_evidence(content: bytes, name: str, plant: dict, by: User, method: str = "UPLOAD", ai=None) -> M.EsgEvidence:
+        def store_evidence(content: bytes, name: str, plant: dict, by: User, method: str = "UPLOAD", ai=None, at: datetime | None = None) -> M.EsgEvidence:
             sha = hashlib.sha256(content).hexdigest()
             key = f"{PARTITION}/{sha[:2]}/{sha}.pdf"
             path = os.path.join(g.evidence_dir, key)
@@ -511,73 +595,38 @@ async def main(args) -> None:
                 fh.write(content)
             e = M.EsgEvidence(partition=PARTITION, plantId=plant["id"], storageKey=key, sha256=sha, sizeBytes=len(content),
                               mimeType="application/pdf", originalName=name, captureMethod=method, capturedById=by.id,
-                              capturedAt=g.now, aiExtractionJson=ai, aiAssisted=ai is not None)
+                              capturedAt=at or g.now, aiExtractionJson=ai, aiAssisted=ai is not None)
             db.add(e)
             evidence_rows.append(e)
             return e
 
-        # review month (Apr): everything approved except the injected defects
+        # review month: everything approved except the injected defects
+        oct_kwh: dict[str, float] = {}
         for s in sites:
             for metric in plant_metrics(s):
                 if s is s03 and metric == "WATER_BOREWELL_KL":
                     continue  # defect 1: missing water-meter month
                 if s is s05 and metric == "ELEC_GRID_KWH":
-                    v = synth(s, rm, metric) * 10  # defect 2: 10× spike
+                    v = synth(s, rm, metric) * 12  # defect 2: a spike over ten times the 12-month median
                     complete(s, rm, metric, round(v), status=M.REC_SUBMITTED, comment="Meter reading from the main panel.")
                     continue
-                if s is s07 and metric == "ELEC_GRID_KWH":
-                    v = round(synth(s, rm, metric) / 1000, 1)  # defect 3: MWh value keyed as kWh
-                    complete(s, rm, metric, v, status=M.REC_SUBMITTED, comment="From the HT bill summary page.")
+                if s is s01 and metric == "ELEC_GRID_KWH":
+                    kwh = synth(s, rm, metric)
+                    oct_kwh[s["id"]] = kwh  # the bill says kWh; the contributor typed the MWh figure of its summary box
+                    complete(s, rm, metric, round(kwh / 1000, 1), status=M.REC_SUBMITTED, comment="From the HT bill summary page.")
                     continue
                 if s is s09 and metric == "DG_RUN_HOURS":
                     complete(s, rm, metric, 0.0, status=M.REC_SUBMITTED)  # defect 5: diesel with zero DG hours
                     continue
                 complete(s, rm, metric)
             if s["type"] == "MANUFACTURING":
-                for metric in ("WASTE_RECYCLED_T", "WASTE_LANDFILL_T", "WASTE_HAZARDOUS_T"):
-                    base = values[(s["id"], rm, "WASTE_FABRIC_T")] + values[(s["id"], rm, "WASTE_PACKAGING_T")]
-                    v = {"WASTE_RECYCLED_T": round(base * 0.86, 2), "WASTE_LANDFILL_T": round(base * 0.07, 2), "WASTE_HAZARDOUS_T": synth(s, rm, "WASTE_HAZARDOUS_T")}[metric]
-                    add_rec(s, rm, metric, v, source="IMPORT")
+                add_rec(s, rm, "WASTE_HAZARDOUS_T", synth(s, rm, "WASTE_HAZARDOUS_T"), source="IMPORT")
+                waste_routes(s, rm)
                 add_rec(s, rm, "PERM_DISABILITY_COUNT", 0.0, source="MANUAL")
                 add_rec(s, rm, "TRAINING_HOURS_H", round(s["hc"] * rng.uniform(0.9, 1.4)), source="MANUAL", maker=users["hr"])
         add_rec(co, rm, "EPR_PLASTIC_T", 11.8, source="IMPORT", maker=users["proc"])
 
-        # bills: 3 sites × 12 months of history (evidence linked to grid records) + Apr bills
-        bill_sites = [s01, s02, s03]
-        consumer = {s["id"]: f"HT-{rng.randint(100000, 999999)}" for s in bill_sites}
-        hist12 = [m for m in hist_months][-12:]
-        for s in bill_sites:
-            for m in hist12 + [rm]:
-                kwh = values.get((s["id"], m, "ELEC_GRID_KWH"))
-                if kwh is None:
-                    continue
-                content = bill_pdf(s["code"], consumer[s["id"]], m, kwh, round(kwh / 260), kwh * 8.65)
-                ai = None
-                if s is s01 and m == rm:
-                    ai = {"provider": "mock", "fields": {
-                        "consumerNo": {"value": consumer[s["id"]], "confidence": 0.94},
-                        "billingPeriod": {"value": f"{m:%d-%b-%Y} to {first_of(m, 1) - timedelta(days=1):%d-%b-%Y}", "confidence": 0.58, "corrected": False},
-                        "unitsKwh": {"value": kwh, "confidence": 0.91},
-                        "amountInr": {"value": round(kwh * 8.65, 2), "confidence": 0.95}}}
-                e = store_evidence(content, f"electricity-bill-{s['code']}-{m:%Y-%m}.pdf", s, users[f"maker_{s['code'][-3:].lower()}"], ai=ai)
-                rec = next(r for r in reversed(records) if r.plantId == s["id"] and r.periodMonth == m and r.metricCode == "ELEC_GRID_KWH")
-                await db.flush()
-                rec.evidenceIds = [e.id]
-                rec.sourceRef = f"Bill {consumer[s['id']]} {m:%b %Y}"
-                if ai:
-                    rec.aiAssisted, rec.aiFieldsJson = True, ai  # defect 10: low-confidence field never corrected
-                db.add(M.EsgEvidenceLink(evidenceId=e.id, recordId=rec.id))
-                if s is s02 and m == rm:
-                    # defect 4: the same bill uploaded a second time against the municipal-water submission
-                    e2 = store_evidence(content, f"electricity-bill-{s['code']}-{m:%Y-%m} (1).pdf", s, users["maker_s02"])
-                    await db.flush()
-                    e2.duplicateOfId = e.id
-                    wr = next(r for r in reversed(records) if r.plantId == s["id"] and r.periodMonth == m and r.metricCode == "WATER_MUNICIPAL_KL")
-                    wr.evidenceIds = [e2.id]
-                    db.add(M.EsgEvidenceLink(evidenceId=e2.id, recordId=wr.id))
-        await db.flush()
-
-        # entry month (May): S01 has 3 of 12 done; other sites ~70% done
+        # entry month: Unit 01 has 3 of its values in; the other sites about 70%
         em = g.entry_month
         for s in sites:
             ms = plant_metrics(s)
@@ -589,9 +638,61 @@ async def main(args) -> None:
             for i, metric in enumerate(ms):
                 if (i + int(s["code"][-1:] if s["code"][-1:].isdigit() else 0)) % 10 < 7 and metric not in ("WATER_DISCHARGE_KL",):
                     complete(s, em, metric, status=M.REC_APPROVED if i % 3 else M.REC_SUBMITTED)
-        # the May bill for the F1 walkthrough (not uploaded yet)
-        may_kwh = round(synth(s01, em, "ELEC_GRID_KWH"))
-        content = bill_pdf(s01["code"], consumer[s01["id"]], em, may_kwh, round(may_kwh / 260), may_kwh * 8.65)
+        # bills: every billed value has the bill or invoice it was typed from, uploaded by the contributor
+        # just before submitting. Two deliberate exceptions in the review month: Unit 05's kWh was typed from
+        # the panel meter with no bill (defect 2), and Unit 02 attached its electricity bill twice (defect 4).
+        site_acc = {s["id"]: D.site_accounts(s["code"], s["type"], s["state"]) for s in sites}
+        accounts = {k: v[0] for k, v in site_acc.items()}
+        meters = {k: v[1] for k, v in site_acc.items()}
+        consumer = {s["id"]: accounts[s["id"]]["ELEC"] for s in sites}
+        billed = set(m["code"] for m in METRIC_BY_CODE.values() if m.get("evidenceRequired"))
+        first_bill: dict[tuple[str, date], M.EsgEvidence] = {}
+        seq = 0
+        for rec in list(records):
+            if rec.metricCode not in billed or rec.status not in (M.REC_SUBMITTED, M.REC_APPROVED):
+                continue
+            s = next(x for x in sites if x["id"] == rec.plantId)
+            m = rec.periodMonth
+            if s is s05 and m == rm and rec.metricCode == "ELEC_GRID_KWH":
+                continue  # defect 2: no bill
+            seq += 1
+            shown = oct_kwh.get(s["id"]) if (m == rm and rec.metricCode == "ELEC_GRID_KWH" and s["id"] in oct_kwh) else rec.value
+            doc = D.for_metric(rec.metricCode, state=s["state"], company=COMPANY, site=s["name"], accounts=accounts[s["id"]],
+                               meter=meters[s["id"]], m=m, value=shown, seq=seq)
+            maker = next(u for u in users.values() if u.id == rec.makerId)
+            ai = None
+            if s is s01 and m == rm and rec.metricCode == "ELEC_GRID_KWH":
+                ai = {"provider": "mock", "fields": {
+                    "consumerNo": {"value": doc.account, "confidence": 0.94},
+                    "billingPeriod": {"value": f"{m:%d-%b-%Y} to {first_of(m, 1) - timedelta(days=1):%d-%b-%Y}", "confidence": 0.58, "corrected": False},
+                    "unitsKwh": {"value": shown, "confidence": 0.91},
+                    "amountInr": {"value": round(shown * 8.35, 2), "confidence": 0.95}}}
+            if s is s02 and m == rm and rec.metricCode == "WATER_MUNICIPAL_KL" and (s["id"], m) in first_bill:
+                # defect 4: the electricity bill uploaded a second time against the municipal-water value
+                orig = first_bill[(s["id"], m)]
+                e = store_evidence(open(os.path.join(g.evidence_dir, orig.storageKey), "rb").read(), orig.originalName.replace(".pdf", " (1).pdf"),
+                                   s, maker, at=rec.submittedAt - timedelta(minutes=3))
+                await db.flush()
+                e.duplicateOfId = orig.id
+            else:
+                e = store_evidence(doc.content, doc.name, s, maker, ai=ai, at=rec.submittedAt - timedelta(minutes=rng.randint(2, 9)))
+                await db.flush()
+                if rec.metricCode == "ELEC_GRID_KWH":
+                    first_bill[(s["id"], m)] = e
+            rec.evidenceIds = [e.id]
+            task = task_rows.get((rec.plantId, m, rec.metricCode))
+            if task is not None and task.id == rec.taskId:
+                task.draftEvidenceIds = [e.id]  # the task carries its files, as the entry screen keeps them
+            rec.sourceRef = f"{doc.title} · {doc.ref}"
+            if ai:
+                rec.aiAssisted, rec.aiFieldsJson = True, ai  # defect 10: low-confidence field never corrected
+            db.add(M.EsgEvidenceLink(evidenceId=e.id, recordId=rec.id))
+            g.log(e.capturedAt, maker, "EVIDENCE_UPLOAD", "EsgEvidence", e.id, {"sha256": e.sha256, "taskId": rec.taskId})
+        await db.flush()
+
+        # last month's Unit 01 bill for the walkthrough (not uploaded yet): in line with the months before it
+        may_kwh = round(oct_kwh[s01["id"]] * rng.uniform(0.97, 1.04))
+        content = D.electricity(s01["state"], COMPANY, s01["name"], accounts[s01["id"]]["ELEC"], meters[s01["id"]], em, may_kwh, 9000).content
         demo_path = os.path.join(g.data_dir, "demo-uploads", f"electricity-bill-{s01['code']}-{em:%Y-%m}.pdf")
         with open(demo_path, "wb") as fh:
             fh.write(content)
@@ -600,8 +701,8 @@ async def main(args) -> None:
             "consumerNo": {"value": consumer[s01["id"]], "confidence": 0.95},
             "billingPeriod": {"value": f"{em:%d-%b-%Y} to {first_of(em, 1) - timedelta(days=1):%d-%b-%Y}", "confidence": 0.55},
             "unitsKwh": {"value": float(may_kwh), "confidence": 0.92},
-            "demandKva": {"value": float(round(may_kwh / 260)), "confidence": 0.88},
-            "amountInr": {"value": round(may_kwh * 8.65, 2), "confidence": 0.96},
+            "demandKva": {"value": float(max(round(may_kwh / 640), 40)), "confidence": 0.88},
+            "amountInr": {"value": round(may_kwh * 8.35, 2), "confidence": 0.96},
         }
         await db.flush()
 
@@ -616,9 +717,11 @@ async def main(args) -> None:
                 con = round(s["hc"] * 0.28 * 208 * rng.uniform(0.95, 1.05))
                 lti = 1 if rng.random() < 0.09 else 0
                 mtc, rwc, lost = rng.choice([0, 0, 1, 1, 2]), rng.choice([0, 0, 0, 1]), lti * rng.randint(3, 18)
+                if s["code"] == T.code("S04") and m == date(fy_last_complete.year + 1, 2, 1) and not lti:
+                    lti, lost = 1, 6  # the reporting year has its lost-time injuries; this one is in February
                 db.add(SafetyReturn(plantId=s["id"], year=m.year, month=m.month, headcount=s["hc"], employeeHours=emp, contractorHours=con,
                                 ltiCount=lti, mtcCount=mtc, rwcCount=rwc, facCount=rng.randint(2, 7), fatalityCount=0, lostDays=lost,
-                                locked=m < rm))
+                                locked=periods[m].status == M.PERIOD_LOCKED))
         await db.flush()
         await sync_safety(db, PARTITION, system.id)
 
@@ -639,7 +742,8 @@ async def main(args) -> None:
         cats = [("FABRIC_MILL", "Fabric Mills Pvt Ltd", 35, "S3_C1_FABRIC_INR"), ("YARN", "Spinners Pvt Ltd", 20, "S3_C1_YARN_INR"),
                 ("ELASTIC_TRIMS", "Elastics & Trims Pvt Ltd", 20, "S3_C1_ELASTIC_INR"), ("PACKAGING", "Packaging Pvt Ltd", 20, "S3_C1_PACKAGING_INR"),
                 ("LOGISTICS", "Logistics Pvt Ltd", 25, None)]
-        main_fy = fy_of(first_of(rm, -1))
+        main_fy = clock.last_complete_fy()  # the reporting year: the last financial year that has ended
+        sent_on = clock.as_of() - timedelta(days=52)
         cat_total = {"S3_C1_FABRIC_INR": 1.1e10 * 1.05 ** 2, "S3_C1_YARN_INR": 5.2e9 * 1.05 ** 2, "S3_C1_ELASTIC_INR": 2.6e9 * 1.05 ** 2,
                      "S3_C1_PACKAGING_INR": 1.8e9 * 1.05 ** 2, None: 1.3e9}
         purchases = sum(cat_total.values())
@@ -653,14 +757,14 @@ async def main(args) -> None:
                     partition=PARTITION, code=f"VCP-{len(partners) + 1:03d}", name=g.coname(suffix), side="UPSTREAM", category=cat,
                     state=rng.choice(["Karnataka", "Tamil Nadu", "Maharashtra", "Gujarat", "Punjab"]), isMsme=rng.random() < 0.45,
                     fyLabel=main_fy, spendInr=spend, sharePct=round(spend * 100 / purchases, 3),
-                    contactEmail=f"esg.contact{len(partners) + 1:03d}@supplier.demo"))
+                    contactEmail=f"esg.contact{len(partners) + 1:03d}@partners.example"))
         partners.sort(key=lambda p: -p.spendInr)
         for i, p in enumerate(partners):
             p.isTwoPct = p.sharePct >= 2.0
             p.isTopTen = i < 10
             if i < 25:
                 nc = i in (2, 7, 15)
-                p.auditFindingSummary = {"auditRef": f"SA-{100 + i}", "auditDate": f"{date(2025, 11, 1 + i % 27):%d-%b-%Y}",
+                p.auditFindingSummary = {"auditRef": f"SA-{100 + i}", "auditDate": f"{date(int(main_fy[3:7]), 11, 1 + i % 27):%d-%b-%Y}",
                                         "findings": ([{"area": "Wastewater", "result": "NC", "note": "ETP outlet COD above the consent limit in 2 of 4 samples."}] if nc else [])
                                         + [{"area": "Chemical storage", "result": "CONFORMS", "note": "Segregated, labelled, bunded."}]}
         db.add_all(partners)
@@ -670,9 +774,10 @@ async def main(args) -> None:
         for i, p in enumerate(flagged):
             tok = f"{T.tokenPrefix}-supplier-token-{i + 1:02d}"
             q = M.SupplierQuestionnaire(partition=PARTITION, partnerId=p.id, tokenHash=hashlib.sha256(tok.encode()).hexdigest(),
-                                        tokenPrefix=tok[:16], sentById=users["proc"].id, dueDate=date(2026, 7, 31),
-                                        expiresAt=g.now + timedelta(days=120),
-                                        status="RESPONDED" if i < 8 else "SENT", respondedAt=g.now if i < 8 else None)
+                                        tokenPrefix=tok[:16], sentById=users["proc"].id, dueDate=sent_on + timedelta(days=30),
+                                        expiresAt=clock.at(sent_on + timedelta(days=120)), createdAt=clock.at(sent_on, 11, 0),
+                                        status="RESPONDED" if i < 8 else "SENT",
+                                        respondedAt=clock.at(sent_on + timedelta(days=6 + 3 * i), 15, 0) if i < 8 else None)
             db.add(q)
             await db.flush()
             if i < 8:
@@ -697,8 +802,8 @@ async def main(args) -> None:
                 if i in (0, 1, 4):
                     p.scope3EmissionsTco2e = round(p.spendInr * 0.0071 / 1000, 1)  # supplier-specific data replaces spend-based
                 if p.isTopTen:
-                    p.greenCreditNote = rng.choice(["Registered tree-plantation project under the Green Credit Programme (demo).",
-                                                    "Water conservation activity registered for green credits (demo)."])
+                    p.greenCreditNote = rng.choice(["Registered tree-plantation project under the Green Credit Programme.",
+                                                    "Water conservation activity registered for green credits."])
 
         # ── chemistry ──
         rsl = [("50-00-0", "Formaldehyde", "Aldehydes", 75, "mg/kg"), ("9016-45-9", "Nonylphenol ethoxylates (NPEO)", "Alkylphenol ethoxylates", 100, "mg/kg"),
@@ -724,7 +829,7 @@ async def main(args) -> None:
         subs = {}
         for cas, nm, grp, lim, unit in rsl:
             lst = "MRSL" if grp in ("Chlorinated solvents", "Solvents", "Alkylphenol ethoxylates", "Alkylphenols", "PFAS", "Chlorobenzenes") else "RSL"
-            r = M.EsgRestrictedSubstance(partition=PARTITION, listCode=lst, listVersion=f"{T.shortName} RSL/MRSL v3.1 (demo)", casNumber=cas,
+            r = M.EsgRestrictedSubstance(partition=PARTITION, listCode=lst, listVersion=f"{T.shortName} RSL/MRSL v3.1", casNumber=cas,
                                          substance=nm, substanceGroup=grp, limitValue=lim, limitUnit=unit)
             db.add(r)
             subs[cas] = r
@@ -736,36 +841,36 @@ async def main(args) -> None:
             for k in range(60):
                 cas = rng.choice(safe_cas) if rng.random() < 0.85 else None
                 db.add(M.EsgSiteChemical(partition=PARTITION, plantId=s["id"], productName=f"KTX {rng.choice(['Softener', 'Binder', 'Levelling agent', 'Wetting agent', 'Fixer', 'Detergent', 'Pigment paste', 'Sequestrant', 'Defoamer', 'Lubricant'])} {k + 1:02d}",
-                                         supplierName=g.coname("Chemicals (demo)"), casNumber=cas, usage=rng.choice(usage),
+                                         supplierName=g.coname("Chemicals"), casNumber=cas, usage=rng.choice(usage),
                                          quantityKg=round(rng.uniform(20, 1800), 1)))
             if s["code"] in failing:
                 cas = failing[s["code"]]
                 db.add(M.EsgSiteChemical(partition=PARTITION, plantId=s["id"], productName=f"KTX Finishing auxiliary X-{s['code'][-2:]}",
-                                         supplierName=g.coname("Chemicals (demo)"), casNumber=cas, usage="FINISHING", quantityKg=340.0))
-            # wastewater tests (ZDHC-style conventional parameters), quarterly
+                                         supplierName=g.coname("Chemicals"), casNumber=cas, usage="FINISHING", quantityKg=340.0))
+            # wastewater tests (conventional parameters), quarterly: the last four quarters
             for q in range(4):
-                sd = date(2025, 5 + 3 * q if 5 + 3 * q <= 12 else (5 + 3 * q) - 12, 15) if q < 3 else date(2026, 2, 15)
+                sd = first_of(date(clock.as_of().year, clock.as_of().month, 1), -3 * (4 - q)) + timedelta(days=14)
                 for par, unit, lim, mu in (("pH", "pH", 9.0, 7.4), ("COD", "mg/L", 150, 92), ("BOD5", "mg/L", 30, 18), ("TSS", "mg/L", 50, 24),
                                            ("Colour (436 nm)", "m⁻¹", 7, 3.1), ("Total chromium", "mg/L", 0.2, 0.04)):
                     v = round(mu * (rng.uniform(0.94, 1.12) if par == "pH" else rng.uniform(0.75, 1.25)), 2)  # pH stays within 6.9–8.3
                     if s["code"] == T.code("S11") and par == "COD" and q == 2:
                         v = 171.0
-                    db.add(M.EsgWastewaterTest(partition=PARTITION, plantId=s["id"], sampleDate=sd, labName="Coastline Analytical Labs (demo)",
+                    db.add(M.EsgWastewaterTest(partition=PARTITION, plantId=s["id"], sampleDate=sd, labName="Coastline Analytical Labs",
                                                parameter=par, value=v, unit=unit, limitValue=lim, passed=v <= lim))
         for i, p in enumerate(partners[:30]):
             for ct in ("Organic fibre content certificate", "Recycled content certificate", "Chemical conformity certificate")[: 1 + i % 3]:
-                vu = date(2026, 6, 1) + timedelta(days=rng.randint(-40, 420))
+                vu = clock.as_of() + timedelta(days=rng.randint(-40, 420))
                 db.add(M.EsgInputCertificate(partition=PARTITION, partnerId=p.id, holderName=p.name, certType=ct,
                                              certNumber=f"CERT-{rng.randint(10000, 99999)}", scope=p.category.replace("_", " ").title(),
                                              validFrom=vu - timedelta(days=365), validUntil=vu))
 
         # ── missions (9 / 28) ──
         missions = [
-            ("M1", "Net-zero operations", "ENV", [("Scope 1+2 emissions", "GHG_S12_LB_TCO2E", "tCO2e", 0.58, "kWh"), ("Renewable electricity share", "ENERGY_RENEWABLE_PCT", "%", 1.6, None), ("Coal-free thermal energy", None, "%", 1.0, None), ("Refrigerant leak reduction", None, "kg", 0.5, None)]),
+            ("M1", "Net-zero operations", "ENV", [("Scope 1+2 emissions", "GHG_S12_LB_TCO2E", "tCO2e", 0.58, "kWh"), ("Renewable electricity share", "ELEC_RENEWABLE_PCT", "%", 1.6, None), ("Coal-free thermal energy", None, "%", 1.0, None), ("Refrigerant leak reduction", None, "kg", 0.5, None)]),
             ("M2", "Water stewardship", "ENV", [("Water consumption", "WATER_CONSUMPTION_KL", "kL", 0.7, "kL"), ("ZLD at all wet-processing units", None, "sites", 3.0, None), ("Rainwater harvesting capacity", None, "kL", 1.5, None)]),
-            ("M3", "Zero waste to landfill", "ENV", [("Waste to landfill", "WASTE_DISPOSED_T", "t", 0.2, "kg"), ("Fabric cuttings recycled", None, "%", 1.15, None), ("Plastic-free packaging", None, "%", 1.4, None)]),
+            ("M3", "Zero waste to landfill", "ENV", [("Waste sent for disposal", "WASTE_DISPOSED_T", "t", 0.2, "kg"), ("Fabric cuttings recycled", None, "%", 1.15, None), ("Plastic-free packaging", None, "%", 1.4, None)]),
             ("M4", "Safe chemistry", "ENV", [("MRSL-conformant formulations", None, "%", 1.05, None), ("Wastewater test compliance", None, "%", 1.03, None), ("Chemical inventory screened", None, "%", 1.0, None)]),
-            ("M5", "Energy efficiency", "ENV", [("Total energy", "ENERGY_TOTAL_GJ", "GJ", 0.8, "kWh"), ("Energy per piece", None, "MJ/pc", 0.75, "kWh"), ("Efficient motors and drives", None, "%", 1.5, None)]),
+            ("M5", "Energy efficiency", "ENV", [("Total energy", "ENERGY_TOTAL_GJ", "GJ", 0.8, "kWh"), ("Energy per piece", "ENERGY_PER_PIECE", "MJ/piece", 0.75, "kWh"), ("Efficient motors and drives", None, "%", 1.5, None)]),
             ("M6", "Women at work", "SOCIAL", [("Women in workforce", "WOMEN_PCT", "%", 1.02, None), ("Women in supervisory roles", None, "%", 1.3, None), ("Female wage share", "WAGES_FEMALE_PCT", "%", 1.05, None)]),
             ("M7", "Zero harm", "SOCIAL", [("LTIFR", "LTIFR", "per mn h", 0.5, None), ("Near-miss reporting culture", None, "per 100", 1.5, None), ("Safety training hours", None, "h", 1.3, None)]),
             ("M8", "Responsible sourcing", "GOV", [("MSME sourcing", "MSME_SOURCING_PCT", "%", 1.15, None), ("Critical suppliers assessed", None, "%", 1.5, None), ("Certified input materials", None, "%", 1.4, None)]),
@@ -775,7 +880,7 @@ async def main(args) -> None:
         o_count = 0
         for mi, (code, name, pillar, objs) in enumerate(missions):
             ms_ = M.EsgMission(partition=PARTITION, code=code, name=name, pillar=pillar, ownerName=g.name(), sortOrder=mi,
-                               description=f"{name} — 2030 mission (fictional, apparel-realistic).")
+                               description=f"{name} — mission to FY 2029-30.")
             db.add(ms_)
             await db.flush()
             for oi, (oname, rcode, unit, mult, red_unit) in enumerate(objs):
@@ -783,9 +888,9 @@ async def main(args) -> None:
                 # realistic baselines per unit (objectives with a metricCode are re-based on calculated data later)
                 base = {"%": rng.uniform(40, 90), "sites": 1.0, "kg": rng.uniform(300, 900), "kL": rng.uniform(4000, 12000),
                         "people": float(rng.randint(150, 600)), "projects": 2.0, "h": rng.uniform(1.2e5, 2.4e5),
-                        "MJ/pc": rng.uniform(1.8, 3.2), "per 100": rng.uniform(8, 20)}.get(unit, rng.uniform(1e3, 1e5))
+                        "MJ/piece": rng.uniform(1.8, 3.2), "per 100": rng.uniform(8, 20)}.get(unit, rng.uniform(1e3, 1e5))
                 o = M.EsgObjective(partition=PARTITION, missionId=ms_.id, code=f"{code}.{oi + 1}", name=oname, metricCode=rcode,
-                                   direction="DECREASE" if mult < 1 else "INCREASE", unit=unit, baselineYear="FY 2023-24", baselineValue=round(base, 2),
+                                   direction="DECREASE" if mult < 1 else "INCREASE", unit=unit, baselineYear=fy_of(START), baselineValue=round(base, 2),
                                    targetYear="FY 2029-30", targetValue=round(min(base * mult, 100) if unit == "%" else base * mult, 2),
                                    ownerName=g.name(), reductionUnit=red_unit)
                 db.add(o)
@@ -795,7 +900,7 @@ async def main(args) -> None:
             o_count += 1
             ms_last = (await db.execute(select(M.EsgMission).where(M.EsgMission.partition == PARTITION).order_by(M.EsgMission.sortOrder.desc()))).scalars().first()
             o = M.EsgObjective(partition=PARTITION, missionId=ms_last.id, code=f"M9.{o_count}", name="Community water projects", unit="projects",
-                               direction="INCREASE", baselineYear="FY 2023-24", baselineValue=2, targetYear="FY 2029-30", targetValue=8)
+                               direction="INCREASE", baselineYear=fy_of(START), baselineValue=2, targetYear="FY 2029-30", targetValue=8)
             db.add(o)
             objectives.append(o)
         await db.flush()
@@ -828,8 +933,8 @@ async def main(args) -> None:
                 st, realized, note, vby = "VALIDATED", round(claim * rng.uniform(0.7, 1.0)), "Validated against sub-meter readings.", users["lead"].id
             b = EsgBenefit(partition=PARTITION, projectNo=f"PRJ-{i + 1:03d}", title=title, plantId=s["id"], siteName=s["name"], unit=unit,
                            projectedValue=float(claim), realizedValue=float(realized) if realized is not None else None,
-                           implementedAt=g.now - timedelta(days=60 + i), status=st, validationNote=note, createdById=maker.id,
-                           validatedById=vby, validatedAt=g.now if vby else None)
+                           implementedAt=g.now - timedelta(days=120 + 9 * i), status=st, validationNote=note, createdById=maker.id,
+                           validatedById=vby, validatedAt=(g.now - timedelta(days=40 + 6 * i)) if vby else None)
             db.add(b)
             await db.flush()
             tgt = obj_by_unit[unit][i % len(obj_by_unit[unit])]
@@ -864,32 +969,42 @@ async def main(args) -> None:
                     db.add(M.ClimateRiskSite(partition=PARTITION, plantId=s["id"], hazard=hz, scenario=sc, horizon="2030",
                                              exposureScore=round(min(5, max(1, base + rng.uniform(-0.8, 0.8))), 1),
                                              vulnerabilityScore=round(min(5, max(1, 2.6 + rng.uniform(-1, 1))), 1),
-                                             note="Static fictional hazard dataset for demonstration."))
+                                             note="Screening-level score from the site hazard review."))
 
         # ── peers (synthetic, DEMO DATA) ──
         for i in range(6):
-            pc = M.PeerCompany(partition=PARTITION, name=g.coname("Apparel Ltd (DEMO)") if i % 2 == 0 else g.coname("Textiles Ltd (DEMO)"),
+            pc = M.PeerCompany(partition=PARTITION, name=g.coname("Apparel Ltd") if i % 2 == 0 else g.coname("Textiles Ltd"),
                                segment="Innerwear & athleisure" if i % 2 == 0 else "Textiles & garments", isDemoData=True, source="SYNTHETIC")
             db.add(pc)
             await db.flush()
             for fy in fys[:-1]:
                 for mc, lo_, hi_, unit in (("GHG_INTENSITY_REV", 3.0, 12.0, "tCO2e/₹ crore"), ("WATER_INTENSITY_REV", 40, 220, "kL/₹ crore"),
-                                           ("WOMEN_PCT", 28, 82, "%"), ("LTIFR", 0.1, 1.6, "per mn h"), ("ENERGY_RENEWABLE_PCT", 5, 45, "%")):
+                                           ("WOMEN_PCT", 28, 82, "%"), ("LTIFR", 0.1, 1.6, "per mn h"), ("ELEC_RENEWABLE_PCT", 5, 45, "%")):
                     db.add(M.PeerMetric(peerId=pc.id, fy=fy, metricCode=mc, value=round(rng.uniform(lo_, hi_), 2), unit=unit))
 
         # ── assurance: one engagement for the main FY ──
-        db.add(M.AssessorEngagement(partition=PARTITION, name=f"BRSR Core reasonable assurance {main_fy}", firmName="Northgate Assurance Partners (demo)",
-                                    assuranceLevel="REASONABLE", fy=main_fy, assessorUserIds=[users["assessor"].id], createdById=users["lead"].id))
+        db.add(M.AssessorEngagement(partition=PARTITION, name=f"BRSR Core reasonable assurance {main_fy}", firmName="Northgate Assurance Partners",
+                                    assuranceLevel="REASONABLE", fy=main_fy, assessorUserIds=[users["assessor"].id], createdById=users["lead"].id,
+                                    createdAt=clock.at(clock.as_of() - timedelta(days=34), 12, 0)))
 
-        # ── narratives for the prior FY (approved) ──
-        prev_fy = fys[-3] if len(fys) >= 3 else fys[0]
-        for slot in ("NARR.A.PRODUCTS", "NARR.B.POLICY", "NARR.B.GOVERNANCE", "NARR.P1", "NARR.P3", "NARR.P5", "NARR.P8"):
-            db.add(M.EsgNarrative(partition=PARTITION, fy=prev_fy, slotKey=slot, status="APPROVED", authorId=users["lead"].id,
-                                  approvedById=users["admin"].id, approvedAt=g.now,
-                                  text=f"{COMPANY} reports on this disclosure for {prev_fy} under its board-approved ESG policy framework (demo text)."))
-        db.add(M.EsgNarrative(partition=PARTITION, fy=main_fy, slotKey="NARR.A.PRODUCTS", status="APPROVED", authorId=users["lead"].id,
-                              approvedById=users["admin"].id, approvedAt=g.now,
-                              text=f"{COMPANY} designs and manufactures innerwear and athleisure garments across {len(mfg)} units in Karnataka and Tamil Nadu (fictional)."))
+        # ── narratives: written and approved for every reported year, approved in the July after the year ended ──
+        from seed.esg_demo.narratives import texts as narrative_texts
+
+        states = " and ".join(sorted({s["state"] for s in mfg}))
+        for fy in [f for f in fys if f <= main_fy]:
+            y = int(fy.split()[1][:4])
+            approved = min(clock.at(date(y + 1, 7, 10), 16, 0), g.now - timedelta(days=1))
+            for slot, text_ in narrative_texts(COMPANY, fy, len(mfg), states).items():
+                db.add(M.EsgNarrative(partition=PARTITION, fy=fy, slotKey=slot, status="APPROVED", authorId=users["lead"].id,
+                                      approvedById=users["admin"].id, approvedAt=approved, text=text_,
+                                      createdAt=approved - timedelta(days=12), updatedAt=approved))
+
+        # ── the audit trail of all of the above, then the month locks ──
+        for m in g.months:
+            if periods[m].status == M.PERIOD_LOCKED:
+                g.log(lock_time(m), users["lead"], "PERIOD_LOCK", "EsgReportingPeriod", periods[m].id, {"month": m.isoformat()})
+        n_hist = write_history(db, g.events)
+        g.events.clear()
 
         # ── previously filed BRSR (synthetic) + legacy export fixture ──
         await db.flush()
@@ -897,7 +1012,9 @@ async def main(args) -> None:
 
     # ── calculate, then DQ ──
     async with AsyncSessionLocal() as db:
-        run, results, ih, oh = await run_calculation(db, PARTITION, fys, system.id, title=f"{fys[-2]} initial calculation")
+        last_locked = max(m for m in g.months if lock_time(m) <= g.now and m < g.review_month)
+        run, results, ih, oh = await run_calculation(db, PARTITION, fys, system.id, title=f"Calculation at the close of {last_locked:%B %Y}")
+        run.createdAt = lock_time(last_locked) - timedelta(minutes=20)  # it was run when that month was locked
         totals = {(r.fy, r.code): r.value for r in results if r.plant is None and r.month is None}
         for p in (await db.execute(select(M.EsgReportingPeriod).where(M.EsgReportingPeriod.partition == PARTITION,
                                                                        M.EsgReportingPeriod.status.in_([M.PERIOD_LOCKED, M.PERIOD_RESTATED])))).scalars():
@@ -957,7 +1074,8 @@ async def main(args) -> None:
     legacy = "legacy-esg-export-FY2022-23.csv" if T.slug == "ktw" else f"legacy-esg-export-{T.slug}-FY2022-23.csv"
     write_legacy_fixture(os.path.join(data_dir, "demo-uploads", legacy), sites, g.rng)
     write_peer_xbrl(os.path.join(data_dir, "demo-uploads", "peer-brsr-sample.xml"))
-    print(json.dumps({"partition": PARTITION, "sites": len(sites), "months": len(g.months), "records": len(records),
+    print(json.dumps({"partition": PARTITION, "asOf": clock.as_of().isoformat(), "sites": len(sites), "months": len(g.months),
+                      "records": len(records), "auditHistory": n_hist,
                       "calcRun": run.id, "inputsHash": ih[:16], "outputsHash": oh[:16], "dq": dq, "dataDir": data_dir}, indent=2))
 
 
@@ -1031,8 +1149,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--reset", action="store_true")
     ap.add_argument("--tenant", default="ktw", choices=tenants.SLUGS)
-    ap.add_argument("--months", type=int, default=39)
+    ap.add_argument("--months", type=int, default=None, help="months of data from the first April (default: up to the as-of month)")
     args = ap.parse_args()
+    args.months = args.months or clock.months_through_as_of()
     T = tenants.load(args.tenant)
     PARTITION, COMPANY = T.partition, T.companyName
     # Sample people with a shared password must never reach a real installation, so there is no override.

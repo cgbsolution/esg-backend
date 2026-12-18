@@ -5,14 +5,15 @@
      furnace oil) and road diesel, per TJ by gas, and refrigerant blends by
      composition. These are checked values, approved at setup, for reference.
      Scope 1 and 2 are still calculated from the published factor set.
-   - CEA grid factors, one version per data year, plus DEFRA / DESNZ and India
-     EEIO defaults. Their values were not checked against the source here, so they
-     are seeded as NEEDS_SOURCE_CHECK with no value and a TODO citation. They are
-     never selected until someone fills them in and a second person approves them.
-     The list is in docs/gap-build/factor-gaps.md.
+   - CEA grid factors, one version per financial year, with the same values and
+     versions as the published factor sets (app.esg.catalog.CEA_GRID).
+   - DEFRA / DESNZ and India EEIO defaults. Their values were not checked against the
+     source here, so they are seeded as NEEDS_SOURCE_CHECK with no value and a "To confirm"
+     citation. They are never selected until someone fills them in and a second person
+     approves them. The list is in docs/gap-build/factor-gaps.md.
 2. A relevance screen for all 15 categories (on the first year, later years
-   inherit it). For PAGE_DEMO every justification carries a TODO for the
-   business team to confirm.
+   inherit it). For PAGE_DEMO every justification asks the business team
+   to confirm it.
 3. The mapping table: material groups and modes to factor activities.
 4. Purchase-register lines for category 1, FY 2025-26: one line per supplier,
    spend only. They were made from the generated value-chain register, not from
@@ -43,8 +44,10 @@ from app.esg import models as M
 from app.esg import models_scope3 as S
 from app.esg.access import audit
 from app.esg.calc import S3_ENGINES, pending_changes, run_calculation
+from app.esg.catalog import CEA_GRID
 from app.esg.common import latest_run
 from app.models.user import User
+from seed import clock
 from seed.tenants import Tenant
 
 BATCH_FY = "FY 2025-26"
@@ -56,11 +59,9 @@ IPCC_ROAD = ("IPCC 2006 Guidelines, Vol. 2 Energy, Ch. 3 Mobile combustion: Tabl
              "diesel). kg of gas per TJ.")
 BLEND_CITE = ("Composition by mass per ASHRAE Standard 34 designation; each gas is turned into CO2e with the company's GWP set "
               "(IPCC AR5 WG1 Ch. 8 Table 8.A.1 for AR5).")
-TODO_CEA = ("TODO: check the all-India weighted average emission factor (tCO2/MWh), the database version number and its publication date "
-            "in CEA's CO2 Baseline Database user guide, https://cea.nic.in/cdm-co2-baseline-database/ . Enter the value per kWh in kg.")
-TODO_DESNZ = ("TODO: take the value from the UK Government GHG Conversion Factors for Company Reporting (DESNZ), the edition for the year, "
+TODO_DESNZ = ("To confirm: take the value from the UK Government GHG Conversion Factors for Company Reporting (DESNZ), the edition for the year, "
               "https://www.gov.uk/government/collections/government-conversion-factors-for-company-reporting . Note the table and row.")
-TODO_EEIO = ("TODO: take the value from an India environmentally-extended input-output model (for example one derived from Exiobase), "
+TODO_EEIO = ("To confirm: take the value from an India environmentally-extended input-output model (for example one derived from Exiobase), "
              "in kg CO2e per rupee at the year's prices, and note the sector mapping used.")
 SEEDER = "system:setup"
 
@@ -88,7 +89,7 @@ def library() -> list[dict]:
         _f("IPCC_ROAD_DIESEL", 1, "Diesel in road vehicles", "IPCC", "IPCC 2006", "GLOBAL", "fuel.diesel_road", "TJ", "S1", None, "DEFAULT", d06,
            IPCC_ROAD, gases={"CO2": 74100.0, "CH4": 3.9, "N2O": 3.9}, url=IPCC_URL, licence=IPCC_LICENCE),
         _f("IPCC_ROAD_PETROL", 1, "Petrol in road vehicles", "IPCC", "IPCC 2006", "GLOBAL", "fuel.petrol", "TJ", "S1", None, "DEFAULT", d06,
-           "TODO: IPCC 2006 Vol. 2 Ch. 3 Table 3.2.2 gives CH4 and N2O for motor gasoline by emission-control technology. Choose the row "
+           "To confirm: IPCC 2006 Vol. 2 Ch. 3 Table 3.2.2 gives CH4 and N2O for motor gasoline by emission-control technology. Choose the row "
            "for the vehicles used and enter CO2 (Table 3.2.1), CH4 and N2O per TJ.", url=IPCC_URL, licence=IPCC_LICENCE, status=S.F_CHECK),
         _f("REFRIGERANT_R410A", 1, "R-410A (HFC-32 50%, HFC-125 50%)", "IPCC", "AR5 GWP, ASHRAE 34 composition", "GLOBAL", "refrigerant.R-410A", "kg",
            "S1", None, "DEFAULT", d06, BLEND_CITE, gases={"HFC-32": 0.5, "HFC-125": 0.5}),
@@ -101,14 +102,20 @@ def library() -> list[dict]:
         _f("REFRIGERANT_R404A", 1, "R-404A (HFC-125 44%, HFC-143a 52%, HFC-134a 4%)", "IPCC", "AR5 GWP, ASHRAE 34 composition", "GLOBAL",
            "refrigerant.R-404A", "kg", "S1", None, "DEFAULT", d06, BLEND_CITE, gases={"HFC-125": 0.44, "HFC-143a": 0.52, "HFC-134a": 0.04}),
     ]
-    # CEA: one version per data year, applied to the reporting year after it.
-    for v, (data_year, start) in enumerate([("FY 2022-23", date(2023, 4, 1)), ("FY 2023-24", date(2024, 4, 1)), ("FY 2024-25", date(2025, 4, 1))],
-                                           start=1):
-        end = date(start.year + 1, 4, 1)
-        rows.append(_f("CEA_GRID_IN", v, f"Grid electricity, all-India weighted average (data year {data_year})", "CEA",
-                       f"CO2 Baseline Database, version TODO (data year {data_year}); applied to FY {start.year}-{str(start.year + 1)[2:]}",
-                       "IN", "electricity.grid", "kWh", "S2", None, "NATIONAL", start, TODO_CEA, valid_to=end,
-                       url="https://cea.nic.in/cdm-co2-baseline-database/", licence="Government of India publication.", status=S.F_CHECK))
+    # CEA: one version per financial year, with the values the published factor sets use
+    # (app.esg.catalog.CEA_GRID), so the library and the factor sets never disagree. Only the
+    # versions CEA had released by the seed's date are there; the latest carries forward.
+    released = [x for x in CEA_GRID if x[3] <= clock.as_of()] or CEA_GRID[:1]
+    for v, (y, value, ver, rel) in enumerate(released, start=1):
+        last = v == len(released)
+        fy = f"FY {y}-{str(y + 1)[2:]}"
+        rows.append(_f("CEA_GRID_IN", v, f"Grid electricity, all-India weighted average ({fy})", "CEA", f"CO2 Baseline Database v{ver}",
+                       "IN", "electricity.grid", "kWh", "S2", None, "NATIONAL", date(y, 4, 1),
+                       f"CEA CO2 Baseline Database for the Indian Power Sector, version {ver}, released {rel:%d %b %Y}: weighted average "
+                       f"emission factor of the grid for {fy}, {value} tCO2/MWh"
+                       + ("; used for later years until CEA publishes the next version." if last else "."),
+                       valid_to=None if last else date(y + 1, 4, 1), co2e=value,
+                       url="https://cea.nic.in/cdm-co2-baseline-database/", licence="Government of India publication.", published=rel))
     desnz = [("freight.road", "tkm", 4, "Road freight, average HGV"), ("freight.rail", "tkm", 4, "Rail freight"),
              ("freight.sea", "tkm", 4, "Sea freight, container ship"), ("freight.air", "tkm", 4, "Air freight"),
              ("travel.air", "pkm", 6, "Air travel, economy, with radiative forcing"), ("travel.rail_road", "pkm", 6, "Rail and bus travel"),
@@ -117,14 +124,14 @@ def library() -> list[dict]:
              ("waste.landfill", "t", 5, "Commercial and industrial waste to landfill"), ("waste.incineration", "t", 5, "Waste incinerated")]
     for at, unit, cat, name in desnz:
         cat = None if at.startswith("waste.") else cat  # waste factors serve category 5 and the end-of-life split in 12
-        rows.append(_f(f"DESNZ_{at.upper().replace('.', '_')}", 1, name, "DEFRA", "DESNZ edition TODO", "GLOBAL", at, unit, "S3", cat, "DEFAULT",
+        rows.append(_f(f"DESNZ_{at.upper().replace('.', '_')}", 1, name, "DEFRA", "DESNZ, edition to confirm", "GLOBAL", at, unit, "S3", cat, "DEFAULT",
                        date(2024, 4, 1), TODO_DESNZ, licence="Open Government Licence v3.0.", status=S.F_CHECK))
     eeio = [("spend.fabric", "Textile fabrics"), ("spend.yarn", "Yarn and fibres"), ("spend.elastic_trims", "Elastic, lace and trims"),
             ("spend.packaging", "Paper and plastic packaging"), ("spend.chemicals", "Dyes and chemicals"), ("spend.services", "Business services"),
             ("spend.capital_goods", "Machinery and construction"), ("spend.freight", "Freight services"), ("spend.travel", "Travel services")]
     for at, name in eeio:
         cat = {"spend.capital_goods": 2, "spend.freight": 4, "spend.travel": 6}.get(at, 1)
-        rows.append(_f(f"EEIO_IN_{at.split('.')[1].upper()}", 1, f"{name}, spend-based (India EEIO)", "EEIO", "Exiobase-derived, edition TODO",
+        rows.append(_f(f"EEIO_IN_{at.split('.')[1].upper()}", 1, f"{name}, spend-based (India EEIO)", "EEIO", "Exiobase-derived, edition to confirm",
                        "IN", at, "INR", "S3", cat, "DEFAULT", date(2023, 4, 1), TODO_EEIO, status=S.F_CHECK))
     return rows
 
@@ -185,7 +192,7 @@ async def _relevance(db: AsyncSession, t: Tenant, lead: User, now: datetime) -> 
                               .order_by(M.EsgReportingPeriod.fy))).scalars().first()
     for n, (rel, just) in RELEVANCE.items():
         if just and t.partition == "PAGE_DEMO":
-            just = f"{just} TODO: business team to confirm for the company."
+            just = f"{just} To confirm with the company's business team."
         db.add(S.EsgScope3Relevance(partition=t.partition, fy=first, category=n, relevance=rel, justification=just, updatedById=lead.id, updatedAt=now))
     await db.flush()
     await audit(db, t.partition, lead, "S3_RELEVANCE", "EsgScope3Relevance", None, {"fy": first, "categories": 15}, reason="Initial screen")

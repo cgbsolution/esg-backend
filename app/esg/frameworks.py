@@ -57,16 +57,24 @@ _BASE = [
     # ── P6 ──
     ("BRSR", "C.P6.E1", "Energy consumption and energy intensity", "C", "P6", "ESSENTIAL", 3, "METRIC",
      [("ENERGY_TOTAL_GJ", "FULL"), ("ENERGY_RENEWABLE_GJ", "FULL"), ("ENERGY_NONRENEWABLE_GJ", "FULL"), ("ENERGY_RENEWABLE_PCT", "FULL"),
-      ("ENERGY_INTENSITY_REV", "FULL"), ("ENERGY_INTENSITY_PPP", "FULL")], "TotalEnergyConsumption"),
+      ("ELEC_RENEWABLE_PCT", "FULL"), ("ENERGY_INTENSITY_REV", "FULL"), ("ENERGY_INTENSITY_PPP", "FULL"), ("ENERGY_PER_PIECE", "FULL")],
+     "TotalEnergyConsumption"),
     ("BRSR", "C.P6.E3", "Water withdrawal, consumption and water intensity", "C", "P6", "ESSENTIAL", 2, "METRIC",
-     [("WATER_WITHDRAWAL_KL", "FULL"), ("WATER_CONSUMPTION_KL", "FULL"), ("WATER_INTENSITY_REV", "FULL"), ("WATER_INTENSITY_PPP", "FULL")], "TotalVolumeOfWaterWithdrawal"),
-    ("BRSR", "C.P6.E4", "Water discharge by destination and level of treatment", "C", "P6", "ESSENTIAL", 2, "METRIC", [("WATER_DISCHARGE_KL", "FULL")], "TotalWaterDischargedInKilolitres"),
+     [("WATER_WITHDRAWAL_KL", "FULL"), ("WATER_CONSUMPTION_KL", "FULL"), ("WATER_INTENSITY_REV", "FULL"), ("WATER_INTENSITY_PPP", "FULL"),
+      ("WATER_PER_PIECE", "FULL")], "TotalVolumeOfWaterWithdrawal"),
+    ("BRSR", "C.P6.E4", "Water discharge by destination and level of treatment", "C", "P6", "ESSENTIAL", 2, "METRIC",
+     [("WATER_DISCHARGE_KL", "FULL"), *[(f"WATER_DIS_{d}_{t}_KL", "FULL") for d in ("SURFACE", "GROUND", "SEA", "THIRD", "OTHER") for t in ("NT", "T")]],
+     "TotalWaterDischargedInKilolitres"),
     ("BRSR", "C.P6.E5", "Zero liquid discharge — coverage and implementation", "C", "P6", "ESSENTIAL", None, "NARRATIVE", [("NARR.P6.ZLD", "FULL")], None),
     ("BRSR", "C.P6.E7", "Greenhouse gas emissions (Scope 1 and Scope 2) and intensity", "C", "P6", "ESSENTIAL", 1, "METRIC",
-     [("GHG_S1_TCO2E", "FULL"), ("GHG_S2_LB_TCO2E", "FULL"), ("GHG_INTENSITY_REV", "FULL"), ("GHG_INTENSITY_PPP", "FULL")], "TotalScope1Emissions"),
+     [("GHG_S1_TCO2E", "FULL"), *[(f"GHG_S1_{g}_TCO2E", "FULL") for g in ("CO2", "CH4", "N2O", "HFC", "PFC", "SF6", "NF3")],
+      ("GHG_S2_LB_TCO2E", "FULL"), ("GHG_INTENSITY_REV", "FULL"), ("GHG_INTENSITY_PPP", "FULL"), ("GHG_PER_PIECE", "FULL")], "TotalScope1Emissions"),
     ("BRSR", "C.P6.E8", "Projects related to reducing GHG emissions", "C", "P6", "ESSENTIAL", None, "NARRATIVE", [("NARR.P6.REDUCTION", "FULL")], None),
     ("BRSR", "C.P6.E9", "Waste generated, recovered and disposed; waste intensity", "C", "P6", "ESSENTIAL", 4, "METRIC",
-     [("WASTE_TOTAL_T", "FULL"), ("WASTE_RECOVERED_T", "FULL"), ("WASTE_DISPOSED_T", "FULL"), ("WASTE_INTENSITY_REV", "FULL"), ("WASTE_INTENSITY_PPP", "FULL")], "TotalWasteGenerated"),
+     [("WASTE_TOTAL_T", "FULL"), *[(f"WASTE_CAT_{k}_T", "FULL") for k in "ABCDEFGH"], ("WASTE_RECOVERED_T", "FULL"),
+      ("WASTE_REC_RECYCLED_T", "FULL"), ("WASTE_REC_REUSED_T", "FULL"), ("WASTE_REC_OTHER_T", "FULL"), ("WASTE_DISPOSED_T", "FULL"),
+      ("WASTE_DIS_INCINERATION_T", "FULL"), ("WASTE_DIS_LANDFILL_T", "FULL"), ("WASTE_DIS_OTHER_T", "FULL"),
+      ("WASTE_INTENSITY_REV", "FULL"), ("WASTE_INTENSITY_PPP", "FULL"), ("WASTE_PER_PIECE", "FULL")], "TotalWasteGenerated"),
     ("BRSR", "C.P6.L2", "Scope 3 emissions and intensity", "C", "P6", "LEADERSHIP", None, "METRIC", [("GHG_S3_TOTAL", "PARTIAL")], "TotalScope3Emissions"),
     ("BRSR", "C.P6.NARRATIVE", "Principle 6 — protecting and restoring the environment", "C", "P6", "ESSENTIAL", None, "NARRATIVE", [("NARR.P6", "FULL")], None),
     # ── P7 ──
@@ -327,7 +335,10 @@ async def framework_view(db: AsyncSession, partition: str, framework: str, run_i
                     n = narr.get((m.resultCode, fy))
                     per_fy[fy] = {"text": n.text if n else None, "status": n.status if n else "EMPTY",
                                   "aiAssisted": n.aiAssisted if n else False, "narrativeId": n.id if n else None}
-                has = any(v["status"] == "APPROVED" for v in per_fy.values())
+                # covered only when approved for the year being reported, and not a placeholder: an approved
+                # text from an earlier year does not make this year's disclosure written
+                latest = per_fy.get(fys[-1]) or {}
+                has = latest.get("status") == "APPROVED" and not has_placeholder(latest.get("text"))
                 any_value |= has
                 all_value &= has
                 figures.append({"resultCode": m.resultCode, "kind": "NARRATIVE", "coverage": m.coverage, "byFy": per_fy})
@@ -360,6 +371,14 @@ async def framework_view(db: AsyncSession, partition: str, framework: str, run_i
     return {"framework": framework, "label": FRAMEWORK_LABELS.get(framework, framework), "fys": fys,
             "runId": run_ids.get(fys[-1]) if fys else run_id, "runIds": run_ids,
             "coverage": dict(cov_count), "rows": rows}
+
+
+PLACEHOLDER = re.compile(r"\(\s*TODO\b|\bTBD\b|\[\s*(?:name|insert|todo)[^\]]*\]|lorem ipsum", re.I)
+
+
+def has_placeholder(text: str | None) -> bool:
+    """Text still holding a placeholder ("(TODO: name)", "TBD", "[insert …]") is not ready to file."""
+    return bool(text and PLACEHOLDER.search(text))
 
 
 def disclosures_using(result_code: str) -> list[dict]:

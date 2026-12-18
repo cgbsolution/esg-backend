@@ -48,12 +48,13 @@ from app.esg.suppliers import service as S
 from app.esg.suppliers import templates as T
 from app.models.plant import Plant
 from app.models.user import User
+from seed import clock
 from seed.tenants import Tenant
 
 from .apparel import _ctx, _user
 
 UTC = timezone.utc
-FY = "FY 2025-26"
+FY = clock.last_complete_fy()  # the reporting year
 # Partners other specs and tests work on; the returned answer is never one of them.
 KEEP_WAITING = {"VCP-036"}
 # Findings that say a value is unusual for its site; one per site is signed off at the year-end review.
@@ -202,24 +203,29 @@ async def _legacy(db: AsyncSession, t: Tenant, setting: M.EsgTenantSetting) -> s
 
 
 async def _chemistry(db: AsyncSession, t: Tenant, setting: M.EsgTenantSetting) -> str:
+    """Screened on the seed's "today", so the CAPAs fall due 30 days after it (the apparel step gave the
+    failing lines their lab results and raised the wastewater CAPAs)."""
+    from seed.clock import as_of, at
+
     if (await db.execute(select(func.count()).select_from(M.EsgIssueCapa).where(
             M.EsgIssueCapa.partition == t.partition, M.EsgIssueCapa.sourceKind == "CHEMISTRY"))).scalar_one():
         return "already screened"
     lead = await _user(db, t, "sustainability.lead")
     if lead is None:
         return "skipped (lead)"
-    r = await VC.chemistry_screen(ctx=await _ctx(db, t, lead, setting), db=db)
-    return f"{r['screened']} lines screened, {r['nonConformant']} non-conformant, CAPAs {', '.join(r['capasCreated']) or 'none'}"
+    r = await VC.screen_sites(db, await _ctx(db, t, lead, setting), at(as_of(), 10, 30))
+    return (f"{r['screened']} lines screened, {r['nonConformant']} non-conformant, {r['needsTest']} needing a test result, "
+            f"CAPAs {', '.join(r['capasCreated']) or 'none'}")
 
 
 def _sample_pdf(p: M.ValueChainPartner, q: M.SupplierQuestionnaire) -> bytes:
     from fpdf import FPDF
 
     pdf = FPDF(format="A4")
-    pdf.set_creation_date(datetime(2026, 5, 15, tzinfo=UTC))
+    pdf.set_creation_date(clock.at(clock.as_of() - timedelta(days=40), 11, 0))
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 14)
-    pdf.cell(0, 10, "Energy, water and effluent summary - FY 2025-26", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 10, f"Energy, water and effluent summary - {FY}", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", size=11)
     for line in (f"Supplier: {p.name} ({p.code})", f"Category: {p.category.replace('_', ' ').title()}", f"Questionnaire: {q.id}",
                  "Attached by the supplier to support the energy, water and wastewater answers.",

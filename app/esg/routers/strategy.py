@@ -46,7 +46,7 @@ from app.services.modules import is_enabled_for_plant
 
 from .. import models as M
 from ..access import EsgCtx, audit, need_site, require_esg
-from ..formatting import day
+from ..formatting import day, noun
 from ..common import site_map, user_names
 from ..progress import PROGRESS_METHOD, ProgressBook, all_fys, complete_fys, fy_label, fy_start, fy_totals, mission_progress, r3
 
@@ -466,7 +466,7 @@ async def survey_post(token: str, body: SurveyIn, db: AsyncSession = Depends(get
     codes = {t.code for t in await _topics(db, a.partition)}
     unknown = set(body.ratings) - codes
     if unknown:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown topic(s): {', '.join(sorted(unknown))}")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown {noun(len(unknown), 'topic')}: {', '.join(sorted(unknown))}")
     missing = codes - set(body.ratings)
     if missing:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Rate every topic — {len(missing)} still unrated.")
@@ -532,9 +532,9 @@ async def climate_risk(scenario: str | None = None, ctx: EsgCtx = Depends(requir
 PATHWAY_METHOD = (
     "Baseline and actuals are Scope 1 + 2 (location-based) FY totals from the latest final calculation run; calendar year = "
     "the year the FY ends (FY 2023-24 → 2024). BAU grows from the latest complete-FY actual at the historical CAGR "
-    "(clamped to 0–8 % a year). Each lever ramps linearly from its start year to its full annual abatement in its full "
+    "(clamped to 0–8% a year). Each lever ramps linearly from its start year to its full annual abatement in its full "
     "year and stays there; pathway = BAU − Σ lever abatement. The target line falls linearly from the base year to the "
-    "near-term cut, then to a 90 % cut (residual neutralised by removals) in the net-zero year. Gap = pathway − target "
+    "near-term cut, then to a 90% cut (residual neutralised by removals) in the net-zero year. Gap = pathway − target "
     "(positive = shortfall)."
 )
 S12 = "GHG_S12_LB_TCO2E"

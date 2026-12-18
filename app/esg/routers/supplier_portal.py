@@ -298,6 +298,7 @@ async def get_request(qid: str, request: Request, locale: str | None = None, db:
         "offered": [{"questionCode": k, **v} for k, v in offered.items() if k not in rs],
         "evidence": [{"id": e.id, "name": e.originalName, "sizeBytes": e.sizeBytes, "mimeType": e.mimeType} for e in ev],
         "problems": probs, "answered": done, "asked": asked,
+        "attributes": T.attribute_coverage(defn, S.plain(rs)),
         "scorecard": bool(settings["scorecard"] and (cam is None or cam.shareScorecard)),
     }
 
@@ -325,8 +326,12 @@ async def save_answers(qid: str, body: SaveIn, request: Request, db: AsyncSessio
     bad = await S.save(db, q, defn, [i.model_dump() for i in body.items], now)
     rs = await S.responses(db, q.id)
     done, asked = T.completeness(defn, S.plain(rs))
+    # figures worked out from the answers (totals, intensities, shares), to show beside them
+    derived = [{"questionCode": x["code"], "numericValue": rs[x["code"]].numericValue if x["code"] in rs else None, "unit": x.get("unit")}
+               for x in T.questions(defn) if T.is_derived(x)]
     return {"savedAt": now.isoformat(), "state": S.state_label(q), "rejected": bad, "answered": done, "asked": asked,
-            "problems": T.problems(defn, S.plain(rs), {e.id for e in await S.evidence_of(db, q.id)})}
+            "problems": T.problems(defn, S.plain(rs), {e.id for e in await S.evidence_of(db, q.id)}), "derived": derived,
+            "attributes": T.attribute_coverage(defn, S.plain(rs))}
 
 
 @router.post("/requests/{qid}/evidence")

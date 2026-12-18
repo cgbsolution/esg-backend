@@ -17,7 +17,7 @@ Safe to run again: files are content-addressed and nothing approved is touched.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,6 +29,8 @@ from app.esg.dq import run_dq
 from app.esg.formatting import month, num
 from app.esg.models_quality import AN_OPEN, EsgEntryAnomaly
 from app.esg.quality import service as quality
+from seed import clock
+from seed.esg_demo.documents import FOOTER
 from seed.tenants import Tenant
 
 
@@ -36,25 +38,34 @@ def register_pdf(company: str, site_code: str, metric: str, m: date, value: floa
     from fpdf import FPDF
 
     pdf = FPDF(format="A4")
-    pdf.set_creation_date(datetime(2026, 7, 1, tzinfo=UTC))
+    pdf.set_creation_date(_made(m))
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 14)
-    pdf.cell(0, 10, "METER / REGISTER EXTRACT (SYNTHETIC DEMO)", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 10, "METER REGISTER EXTRACT", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 10)
-    pdf.cell(0, 6, "Generated for demonstration only. Not a real document.", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Monthly reading signed by the site engineer, {_made(m):%d %b %Y}", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
     pdf.set_font("Helvetica", "", 12)
     for k, v in (("Company", company), ("Site", site_code), ("Measure", metric), ("Period", month(m)),
                  ("Reading", f"{num(value, 2)} {unit}")):
         pdf.cell(55, 9, k + ":", border=1)
         pdf.cell(0, 9, v.encode("latin-1", "replace").decode("latin-1"), border=1, new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(8)
+    pdf.set_font("Helvetica", "I", 7)
+    pdf.multi_cell(0, 3.5, FOOTER)
     return bytes(pdf.output())
 
 
+def _made(m: date) -> datetime:
+    """The register is read on the 3rd of the next month (never after the seed's as-of day)."""
+    d = date(m.year + (m.month == 12), m.month % 12 + 1, 3)
+    return datetime.combine(min(d, clock.as_of()), time(10, 30), tzinfo=UTC)
+
+
 async def _attach_evidence(db: AsyncSession, t: Tenant, months: list[date]) -> int:
-    if len(months) < 2:
+    later = [m for m in months if m > clock.review_month()]  # the month under review keeps its seeded defects exactly as they are
+    if not later:
         return 0
-    later = months[1:]  # the month under review keeps its seeded defects exactly as they are
     sites = await site_map(db, t.partition)
     recs = (await db.execute(select(M.EsgActivityRecord).where(
         M.EsgActivityRecord.partition == t.partition, M.EsgActivityRecord.isCurrent.is_(True),
@@ -72,7 +83,7 @@ async def _attach_evidence(db: AsyncSession, t: Tenant, months: list[date]) -> i
         if e is None:
             e = M.EsgEvidence(partition=t.partition, plantId=r.plantId, storageKey=key, sha256=sha, sizeBytes=len(content),
                               mimeType="application/pdf", originalName=f"register-{code}-{r.metricCode}-{r.periodMonth:%Y-%m}.pdf",
-                              captureMethod="UPLOAD", capturedById=r.makerId, capturedAt=datetime(2026, 6, 3, 10, 30, tzinfo=UTC))
+                              captureMethod="UPLOAD", capturedById=r.makerId, capturedAt=_made(r.periodMonth))
             db.add(e)
             await db.flush()
         db.add(M.EsgEvidenceLink(evidenceId=e.id, recordId=r.id))

@@ -30,10 +30,10 @@ def verify_password(plain: str, hashed: str) -> bool:
         return False
 
 
-def create_access_token(subject: str) -> str:
+def create_access_token(subject: str, ttl_minutes: int | None = None) -> str:
     s = get_settings()
     now = datetime.now(timezone.utc)
-    claims = {"sub": subject, "iat": now, "exp": now + timedelta(minutes=s.access_token_ttl_minutes)}
+    claims = {"sub": subject, "iat": now, "exp": now + timedelta(minutes=ttl_minutes or s.access_token_ttl_minutes)}
     return jwt.encode(claims, s.jwt_secret, algorithm=ALGORITHM)
 
 

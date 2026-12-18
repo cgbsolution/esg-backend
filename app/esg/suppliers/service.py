@@ -24,11 +24,11 @@ from .. import models as M
 from ..access import EsgCtx, audit
 from ..common import site_map, user_names
 from ..dq import run_dq
-from ..formatting import IST, day, num
+from ..formatting import IST, count, day, num
 from ..jobs import job
 from ..models_quality import REASON_CODES, EsgQualityRule
 from ..models_supplier import (C_ACTIVE, Q_ACCEPTED, Q_IN_PROGRESS, Q_RETURNED, Q_SENT, Q_SUBMITTED, R_ACCEPTED, R_PENDING,
-                               R_RETURNED, T_PUBLISHED, TR_REVIEWED, EsgQuestionnaireTemplate, EsgSupplierAnomaly,
+                               R_RETURNED, T_PUBLISHED, TR_MACHINE, TR_REVIEWED, EsgQuestionnaireTemplate, EsgSupplierAnomaly,
                                EsgSupplierCampaign, EsgSupplierContact, EsgSupplierPrefill, EsgTranslation)
 from ..notify import email, people_in_role, people_with, tell
 from ..tenancy import tenant
@@ -100,20 +100,56 @@ async def localised(db: AsyncSession, partition: str, code: str, defn: dict, loc
     tr = {t.key: (t.text, t.status, t.sourceHash) for t in (await db.execute(select(EsgTranslation).where(
         EsgTranslation.partition == partition, EsgTranslation.namespace == f"qt:{code}", EsgTranslation.locale == locale))).scalars()
           if machine_ok or t.status == TR_REVIEWED}
+    if machine_ok:
+        # Versions share keys, so a stored draft may be of another version's English. The drafts
+        # shipped with the built-in wording fill those gaps, so no built-in string shows in English.
+        from .glossary import DRAFTS
+
+        for key, english in T.text_keys(defn).items():
+            t = tr.get(key)
+            if (t is None or t[2] != T.source_hash(english)) and locale in DRAFTS.get(english, {}):
+                tr[key] = (DRAFTS[english][locale], TR_MACHINE, T.source_hash(english))
     return T.localise(defn, tr)
 
 
+BUILT_IN_NOTE = {1: "Version 1 is the questionnaire used before the supplier portal.",
+                 3: "Version 3 asks about all nine BRSR Core attributes and works out intensities and shares from the figures given."}
+
+
 async def publish_built_ins(db: AsyncSession, partition: str, user_id: str | None = None) -> int:
-    """Store the built-in versions for a company that has none yet. Returns how many were added."""
+    """Store the built-in versions a company does not have yet. Returns how many were added.
+    A version number the company already used for its own wording keeps that wording."""
     added = 0
     for (code, version), defn in sorted(T.BUILT_IN.items()):
         if await template_row(db, partition, code, version) is None:
             db.add(EsgQuestionnaireTemplate(partition=partition, code=code, version=version, title=defn["title"], status=T_PUBLISHED,
                                             definitionJson=defn, createdById=user_id, publishedById=user_id, publishedAt=now_utc(),
-                                            note="Version 1 is the questionnaire used before the supplier portal." if version == 1 else None))
+                                            note=BUILT_IN_NOTE.get(version)))
             added += 1
     await db.flush()
     return added
+
+
+async def ensure_built_ins(db: AsyncSession, partition: str, user_id: str | None = None) -> int:
+    """``publish_built_ins`` for a request that may race another: losing the race is fine."""
+    from sqlalchemy.exc import IntegrityError
+
+    try:
+        async with db.begin_nested():
+            return await publish_built_ins(db, partition, user_id)
+    except IntegrityError:
+        return 0
+
+
+async def default_version(db: AsyncSession, partition: str) -> int:
+    """What a new campaign asks: the latest published version, or the newest built-in one
+    when the company has not stored it yet (it is stored when the campaign is created)."""
+    latest = await latest_published(db, partition, T.CODE)
+    if latest is None:
+        return T.LATEST
+    if latest.version < T.LATEST and await template_row(db, partition, T.CODE, T.LATEST) is None:
+        return T.LATEST
+    return latest.version
 
 
 # ── answers ─────────────────────────────────────────────────────────────────
@@ -160,11 +196,11 @@ async def offered(db: AsyncSession, q: M.SupplierQuestionnaire, p: M.ValueChainP
     qs = T.by_code(defn)
     if prev is not None:
         for c, r in (await responses(db, prev.id)).items():
-            if c in qs and (r.numericValue is not None or r.answer) and qs[c]["kind"] != "file":
+            if c in qs and (r.numericValue is not None or r.answer) and qs[c]["kind"] != "file" and not T.is_derived(qs[c]):
                 out[c] = {"numericValue": r.numericValue, "answer": r.answer, "source": "LAST_YEAR", "sourceRef": prev_fy, "verified": False}
     for f in (await db.execute(select(EsgSupplierPrefill).where(EsgSupplierPrefill.partition == p.partition, EsgSupplierPrefill.partnerCode == p.code,
                                                                 EsgSupplierPrefill.fy == p.fyLabel))).scalars():
-        if f.questionCode in qs:
+        if f.questionCode in qs and not T.is_derived(qs[f.questionCode]):
             out[f.questionCode] = {"numericValue": f.numericValue, "answer": f.answer, "source": f.source, "sourceRef": f.sourceRef,
                                    "verified": f.verified}
     return out
@@ -191,6 +227,8 @@ async def save(db: AsyncSession, q: M.SupplierQuestionnaire, defn: dict, items: 
         if qd is None:
             bad.append({"questionCode": code, "problem": "unknown"})
             continue
+        if T.is_derived(qd):
+            continue  # worked out below from the answers it depends on, never typed
         ev = it.get("evidenceId") or None
         if ev and ev not in mine:
             bad.append({"questionCode": code, "problem": "evidence"})
@@ -215,11 +253,7 @@ async def save(db: AsyncSession, q: M.SupplierQuestionnaire, defn: dict, items: 
                 continue
         r = rs.get(code)
         if numeric is None and text is None and ev is None:
-            if r is not None and r.reviewStatus != R_RETURNED:
-                await db.delete(r)
-            elif r is not None:
-                r.answer = r.numericValue = r.enteredValue = r.enteredUnit = r.evidenceId = None
-                r.isDraft, r.updatedAt = True, now
+            await _withdraw(db, rs, code, now)
             continue
         if r is None:
             r = M.SupplierResponse(questionnaireId=q.id, questionCode=code)
@@ -228,11 +262,50 @@ async def save(db: AsyncSession, q: M.SupplierQuestionnaire, defn: dict, items: 
         r.numericValue, r.enteredValue, r.enteredUnit, r.answer, r.evidenceId = numeric, entered, unit, text, ev
         r.prefillSource = it.get("prefillSource") if it.get("prefillSource") in ("LAST_YEAR", "HIGG_FEM", "HIGG_FSLM") else None
         r.isDraft, r.updatedAt, r.answeredAt = True, now, now
+    await apply_derived(db, q, defn, rs, now)
     if q.status == Q_SENT:
         q.status = Q_IN_PROGRESS
     q.startedAt = q.startedAt or now
     await db.flush()
     return bad
+
+
+async def _withdraw(db: AsyncSession, rs: dict[str, M.SupplierResponse], code: str, now: datetime) -> None:
+    """Take back an answer. One a reviewer sent back keeps its row, and the comment on it."""
+    r = rs.get(code)
+    if r is None:
+        return
+    if r.reviewStatus != R_RETURNED:
+        await db.delete(r)
+        rs.pop(code, None)
+    else:
+        r.answer = r.numericValue = r.enteredValue = r.enteredUnit = r.evidenceId = None
+        r.isDraft, r.updatedAt = True, now
+
+
+async def apply_derived(db: AsyncSession, q: M.SupplierQuestionnaire, defn: dict, rs: dict[str, M.SupplierResponse],
+                        now: datetime) -> dict[str, float | None]:
+    """Store the figures worked out from other answers (totals, intensities, shares), so a
+    reviewer and the reports read them like any answer. Returns them by question code."""
+    qs = T.by_code(defn)
+    if not any(T.is_derived(x) for x in qs.values()):
+        return {}
+    got = T.derive(defn, {c: r.numericValue for c, r in rs.items()})
+    for code, v in got.items():
+        r = rs.get(code)
+        if v is None:
+            if r is not None and r.numericValue is not None:
+                await _withdraw(db, rs, code, now)
+            continue
+        if r is None:
+            r = M.SupplierResponse(questionnaireId=q.id, questionCode=code)
+            db.add(r)
+            rs[code] = r
+        if r.numericValue != v:
+            unit = qs[code].get("unit")
+            r.numericValue, r.enteredValue, r.enteredUnit, r.answer, r.evidenceId = v, v, unit, None, None
+            r.isDraft, r.updatedAt, r.answeredAt = True, now, now
+    return got
 
 
 # ── checks ──────────────────────────────────────────────────────────────────
@@ -341,6 +414,7 @@ async def submit(db: AsyncSession, q: M.SupplierQuestionnaire, p: M.ValueChainPa
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {"code": "ATTESTATION", "message":
                             "Give your name and designation and confirm that the answers are correct to the best of your knowledge."})
     rs = await responses(db, q.id)
+    await apply_derived(db, q, defn, rs, now)
     mine = {e.id for e in await evidence_of(db, q.id)}
     probs = T.problems(defn, plain(rs), mine)
     if probs:
@@ -365,7 +439,7 @@ async def submit(db: AsyncSession, q: M.SupplierQuestionnaire, p: M.ValueChainPa
                                                 "attestedAt": now.isoformat()})
     people = await people_with(db, q.partition, "ESG.VALUE_CHAIN")
     tell(db, q.partition, people, "SUPPLIER_SUBMITTED", f"{p.name} submitted their answers" + (" again" if q.submitCount > 1 else ""),
-         f"{len(rs)} answers, {sum(1 for f in found if f.severity == C.BLOCK)} blocking flag(s).", f"/review?tab=suppliers&q={q.id}")
+         f"{count(len(rs), 'answer')}, {count(sum(1 for f in found if f.severity == C.BLOCK), 'blocking flag')}.", f"/review?tab=suppliers&q={q.id}")
     await refresh_dq(db, q.partition)
     return {"status": q.status, "submittedAt": now.isoformat(), "answers": len(rs), "round": q.submitCount}
 
@@ -673,6 +747,7 @@ async def board(db: AsyncSession, partition: str, cam: EsgSupplierCampaign) -> l
     for c in (await db.execute(select(EsgSupplierContact).where(EsgSupplierContact.partition == partition))).scalars():
         contacts[c.partnerCode].append(c)
     found = await findings(db, [q.id for q, _ in rows])
+    today = now_utc().astimezone(IST).date()
     out = []
     for q, p in rows:
         key = (q.templateCode, q.templateVersion)
@@ -680,13 +755,19 @@ async def board(db: AsyncSession, partition: str, cam: EsgSupplierCampaign) -> l
             defs[key] = await definition(db, partition, *key)
         ans = {r.questionCode: {"answer": r.answer, "numericValue": r.numericValue, "evidenceId": r.evidenceId} for r in rs_by_q[q.id]}
         done, asked = T.completeness(defs[key], ans)
+        cover = T.attribute_coverage(defs[key], ans)
+        reachable = any(c.isActive and not c.remindersOff for c in contacts[p.code])
+        nxt = next_reminder(cam, q, today) if reachable else None
         out.append({"questionnaireId": q.id, "partnerId": p.id, "partnerCode": p.code, "partnerName": p.name, "category": p.category,
                     "sharePct": p.sharePct, "state": state_label(q), "dueDate": q.dueDate.isoformat() if q.dueDate else None,
                     "openedAt": q.openedAt.isoformat() if q.openedAt else None, "submittedAt": q.submittedAt.isoformat() if q.submittedAt else None,
                     "answered": done, "asked": asked, "returnedFields": sum(1 for r in rs_by_q[q.id] if r.reviewStatus == R_RETURNED),
                     "flags": len(found.get(q.id, [])), "blocking": sum(1 for a in found.get(q.id, []) if a.severity == C.BLOCK),
                     "lastReminderAt": q.lastReminderAt.isoformat() if q.lastReminderAt else None,
+                    "nextReminderOn": nxt.isoformat() if nxt else None,
                     "escalatedAt": q.escalatedAt.isoformat() if q.escalatedAt else None,
+                    "templateVersion": q.templateVersion,
+                    "attributesAsked": cover["asked"], "attributesAnswered": cover["answered"],
                     "contacts": [{"name": c.name, "email": c.email, "locale": c.locale, "remindersOff": c.remindersOff} for c in contacts[p.code]]})
     order = {"RETURNED": 0, "SUBMITTED": 1, "IN_PROGRESS": 2, "NOT_OPENED": 3, "ACCEPTED": 4, "EXPIRED": 5}
     out.sort(key=lambda x: (order.get(x["state"], 9), -(x["sharePct"] or 0)))
@@ -694,25 +775,109 @@ async def board(db: AsyncSession, partition: str, cam: EsgSupplierCampaign) -> l
 
 
 # ── reminders ───────────────────────────────────────────────────────────────
-def reminder_due(cam: EsgSupplierCampaign, due: date, today: date) -> tuple[str, int] | None:
-    """What to send today for one questionnaire not yet submitted: ("reminder", days left),
-    ("overdue", days late) on the first day late and then every ``overdueEveryDays``, or None."""
+REMINDER_CRON = "30 9 * * *"  # 09:30 India time
+
+
+def ist_day(t: datetime | None) -> date | None:
+    if t is None:
+        return None
+    return (t if t.tzinfo else t.replace(tzinfo=UTC)).astimezone(IST).date()
+
+
+def reminder_due(cam: EsgSupplierCampaign, due: date, today: date, last: date | None = None) -> tuple[str, int] | None:
+    """What to send today for one questionnaire not yet submitted, given the day it was last
+    contacted (the invitation or the last reminder): ("reminder", days left), ("overdue", days
+    late) or None. It catches up: a run that missed days still sends what is owed, once.
+
+    Before the due date: when the latest "days before" threshold passed has had no reminder
+    since it passed. After it: when nothing was sent in the last ``overdueEveryDays`` days
+    (the first day late always counts, since the last contact was before the due date)."""
     left = (due - today).days
-    if left > 0 and left in set(cam.reminderDaysJson or []):
-        return "reminder", left
-    late = -left
+    if left >= 0:
+        passed = [t for t in (cam.reminderDaysJson or []) if t >= left]
+        if not passed:
+            return None
+        since = due - timedelta(days=min(passed))  # the day the latest threshold passed
+        return ("reminder", left) if last is None or last < since else None
     every = max(cam.overdueEveryDays or 7, 1)
-    if late >= 1 and (late - 1) % every == 0:
-        return "overdue", late
+    if last is None or last <= due or (today - last).days >= every:
+        return "overdue", -left
     return None
 
 
-@job("supplier.reminders", cron="30 9 * * *")
+def last_contact(cam: EsgSupplierCampaign, q: M.SupplierQuestionnaire) -> date | None:
+    """The day the supplier last heard from us: the last reminder, or the invitation."""
+    days = [d for d in (ist_day(q.lastReminderAt), ist_day(cam.launchedAt)) if d]
+    return max(days) if days else None
+
+
+def next_reminder(cam: EsgSupplierCampaign, q: M.SupplierQuestionnaire, today: date) -> date | None:
+    """The day the next reminder is planned, if nothing changes; None when none is."""
+    if cam.status != C_ACTIVE or q.status not in OPEN_STATES:
+        return None
+    due, last = q.dueDate or cam.dueDate, last_contact(cam, q)
+    if due is None:
+        return None
+    for i in range(0, 400):
+        d = today + timedelta(days=i)
+        if reminder_due(cam, due, d, last):
+            return d
+    return None
+
+
+async def reminder_plan(db: AsyncSession, cam: EsgSupplierCampaign, now: datetime) -> dict:
+    """The campaign's reminder schedule in dates, and when the daily job last ran and runs next.
+    Counts from the job are not shown: one run covers every company."""
+    from .. import jobs
+    from ..jobs import scheduler
+    from ..models_platform import EsgJobRun
+
+    last = (await db.execute(select(EsgJobRun).where(EsgJobRun.job == "supplier.reminders", EsgJobRun.status == "DONE")
+                             .where((EsgJobRun.partition.is_(None)) | (EsgJobRun.partition == cam.partition))
+                             .order_by(EsgJobRun.startedAt.desc()).limit(1))).scalar_one_or_none()
+    nxt = jobs.next_due(REMINDER_CRON, now)
+    return {"time": "09:30", "timezone": "Asia/Kolkata",
+            "before": [{"days": t, "on": (cam.dueDate - timedelta(days=t)).isoformat()} for t in sorted(cam.reminderDaysJson or [], reverse=True)],
+            "overdueEveryDays": cam.overdueEveryDays,
+            "automatic": scheduler.enabled() or jobs.inngest_on(),
+            "lastRun": (last.finishedAt or last.startedAt).isoformat() if last else None,
+            "nextRun": nxt.isoformat() if nxt and cam.status == C_ACTIVE else None}
+
+
+def escalation_due(cam: EsgSupplierCampaign, q: M.SupplierQuestionnaire, due: date, today: date) -> bool:
+    """Tell the buyer from the first day late, then every ``overdueEveryDays``."""
+    if today <= due:
+        return False
+    last = ist_day(q.escalatedAt)
+    return last is None or last <= due or (today - last).days >= max(cam.overdueEveryDays or 7, 1)
+
+
+async def remind_one(db: AsyncSession, cam: EsgSupplierCampaign, q: M.SupplierQuestionnaire, p: M.ValueChainPartner,
+                     now: datetime, *, was_open: bool | None = None) -> dict:
+    """Send whatever one open questionnaire is owed at ``now``. Counts by kind. ``was_open``
+    replays an earlier day for a questionnaire submitted since (the sample data does)."""
+    out = {"reminder": 0, "overdue": 0, "escalated": 0}
+    today, due = now.astimezone(IST).date(), q.dueDate or cam.dueDate
+    if due is None or not (q.status in OPEN_STATES if was_open is None else was_open):
+        return out
+    what = reminder_due(cam, due, today, last_contact(cam, q))
+    if what is not None:
+        kind, days = what
+        n = await _mail_contacts(db, q, p, kind, now, extra={"days": days}, link_purpose="REMINDER",
+                                 dedupe=f"sq:{q.id}:{kind}:{today.isoformat()}", only_reminders=True)
+        if n:
+            q.lastReminderAt = now  # queued, whether or not mail can leave yet
+            out[kind] += n
+    if escalation_due(cam, q, due, today):
+        out["escalated"] += await _escalate(db, cam, q, p, (today - due).days, now)
+    return out
+
+
+@job("supplier.reminders", cron=REMINDER_CRON)
 async def reminders(db: AsyncSession, now: datetime, payload: dict) -> dict:
     """Daily at 09:30 India time. Reminds contacts who have not submitted, and from the first day
     late tells the buyer or category manager. Safe to run twice a day: each message is sent once."""
-    today = now.astimezone(IST).date()
-    sent = {"reminder": 0, "overdue": 0, "escalated": 0}
+    sent = {"reminder": 0, "overdue": 0, "escalated": 0, "questionnaires": 0}
     cams = (await db.execute(select(EsgSupplierCampaign).where(EsgSupplierCampaign.status == C_ACTIVE)
                              .where(*([EsgSupplierCampaign.partition == payload["partition"]] if payload.get("partition") else [])))).scalars().all()
     for cam in cams:
@@ -721,17 +886,11 @@ async def reminders(db: AsyncSession, now: datetime, payload: dict) -> dict:
                 M.ValueChainPartner, M.ValueChainPartner.id == M.SupplierQuestionnaire.partnerId).where(
                 M.SupplierQuestionnaire.campaignId == cam.id, M.SupplierQuestionnaire.status.in_(OPEN_STATES)))).all()
             for q, p in rows:
-                what = reminder_due(cam, q.dueDate or cam.dueDate, today)
-                if what is None:
-                    continue
-                kind, days = what
-                n = await _mail_contacts(db, q, p, kind, now, extra={"days": days}, link_purpose="REMINDER",
-                                         dedupe=f"sq:{q.id}:{kind}:{days}", only_reminders=True)
-                if n:
-                    q.lastReminderAt = now
-                    sent[kind] += n
-                if kind == "overdue":
-                    sent["escalated"] += await _escalate(db, cam, q, p, days, now)
+                got = await remind_one(db, cam, q, p, now)
+                for k, v in got.items():
+                    sent[k] += v
+                sent["questionnaires"] += int(any(got.values()))
+            await db.flush()
     return sent
 
 
@@ -774,7 +933,8 @@ def fmt_answer(q: dict, r: M.SupplierResponse | None) -> str:
     if r is None:
         return "—"
     if q["kind"] in ("number", "percent") and r.numericValue is not None:
-        return f"{num(r.numericValue, 2)} {q.get('unit') or ''}".strip()
+        unit = q.get("unit") or ""
+        return f"{num(r.numericValue, 2)}%" if unit == "%" else f"{num(r.numericValue, 2)} {unit}".strip()
     return r.answer or "—"
 
 

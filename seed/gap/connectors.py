@@ -8,7 +8,7 @@
    nothing is fetched until it is set and ``ESG_CONN_ERP_SFTP_*`` is in the secret
    store), a meter gateway webhook (signed with ``ESG_CONN_BMS_HMAC_HMAC``) and the
    HRMS workbook, uploaded each month.
-3. One run: June 2026 fuel receipts, uploaded to the ERP connector. Three sites
+3. One run: the current month's fuel receipts, uploaded to the ERP connector. Three sites
    are filed as submitted entries for the review queue; a receipt in gallons and
    one from an unknown plant are rejected; a petrol receipt is skipped.
 
@@ -34,11 +34,20 @@ from app.esg.models_connectors import (CONN_ACTIVE, TPL_DRAFT, TPL_PUBLISHED, TP
                                        EsgMappingTemplateVersion)
 from app.models.plant import Plant
 from app.models.user import User
+from seed import clock
 from seed.tenants import Tenant
 
-SAMPLE_MONTH = date(2026, 6, 1)
-DEMO_FILE = "GRN_2026-06.csv"
-PLACEHOLDER_NOTE = "TODO: ERP plant codes 1000–1102 are placeholders. Replace them with the company's own plant codes."
+SAMPLE_MONTH = clock.shift(date(2026, 6, 1))  # the current month: the ERP posts receipts as they arrive
+DEMO_FILE = f"GRN_{SAMPLE_MONTH:%Y-%m}.csv"
+PLACEHOLDER_NOTE = "ERP plant codes 1000–1102 map to the company's sites. Check them against the ERP's plant list when the connector goes live."
+
+
+def _day(day: int) -> int:
+    """A posting day of the sample month that is not after the seed's as-of day."""
+    today = clock.as_of()
+    if (SAMPLE_MONTH.year, SAMPLE_MONTH.month) != (today.year, today.month):
+        return day
+    return max(1, round(day * (today.day - 1) / 28))
 LIBRARY_UPDATE = "Pre-built template updated: BRSR social measures"
 
 
@@ -140,7 +149,7 @@ async def demo_file(db: AsyncSession, t: Tenant) -> bytes | None:
     def add(slot: str | None, day: int, material: str, qty: str, uom: str, plant: str | None = None):
         nonlocal n
         n += 1
-        rows.append({"GRN No": f"5000{6100 + n}", "Plant": plant or plants[t.code(slot)], "Posting Date": f"{day:02d}.06.2026",
+        rows.append({"GRN No": f"5000{6100 + n}", "Plant": plant or plants[t.code(slot)], "Posting Date": f"{_day(day):02d}.{SAMPLE_MONTH:%m.%Y}",
                      "Material": material, "Quantity": qty, "UoM": uom, "Vendor": "SAMPLE FUELS PVT LTD"})
 
     for slot, split in (("S03", (0.52, 0.49)), ("S09", (0.47, 0.545)), ("S04", (1.008,))):
@@ -177,16 +186,16 @@ async def seed(db: AsyncSession, t: Tenant) -> str:
 
     content = await demo_file(db, t)
     if content is None:
-        return "templates and connectors; no approved diesel to base the June file on"
+        return f"templates and connectors; no approved diesel to base the {SAMPLE_MONTH:%B} file on"
     sha = hashlib.sha256(content).hexdigest()
     seen = (await db.execute(select(EsgConnectorRun).where(EsgConnectorRun.connectorId == erp.id, EsgConnectorRun.rawSha256 == sha))).scalars().first()
     if seen is not None:
-        return f"{len(tpls)} templates, 3 connectors; June file already run ({seen.status})"
+        return f"{len(tpls)} templates, 3 connectors; {SAMPLE_MONTH:%B} file already run ({seen.status})"
     run = await S.start_run(db, erp, "UPLOAD", now=now, user=lead, content=content, source_name=DEMO_FILE, kind="table")
     payload = S.payload_of(run)
     await db.commit()
     await S.execute(payload)
     run = await db.get(EsgConnectorRun, payload["runId"])
     await db.refresh(run)
-    return (f"{len(tpls)} templates, 3 connectors; June file: {run.rowsAccepted} accepted, {run.rowsRejected} rejected, "
+    return (f"{len(tpls)} templates, 3 connectors; {SAMPLE_MONTH:%B} file: {run.rowsAccepted} accepted, {run.rowsRejected} rejected, "
             f"{run.rowsSkipped} skipped -> {run.status}")

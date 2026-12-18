@@ -36,7 +36,7 @@ from ..tenancy import tenant
 from ..units import UnitError, to_canonical
 from . import checks as C
 from . import reader
-from .doctypes import DATE, DOC_TYPES, NUMBER, Target, period_of, targets
+from .doctypes import DATE, DOC_TYPES, NUMBER, Target, field_label, period_of, targets
 from .parse import as_text, norm_ref, to_date, to_number
 from .pdf import MAX_PAGES, Unreadable, page_count, render_pages, text_layers
 
@@ -334,7 +334,9 @@ async def low_threshold(db: AsyncSession, partition: str, metric: str | None = N
 
 def _site(sites: dict, pid: str | None) -> str:
     s = sites.get(pid or "")
-    return f"{s['code']} ({s['name']})" if s else "the chosen site"
+    # The name alone ("Unit 01 (Arkavathi Pete)"): it already says which site, and the code in
+    # brackets after it would nest them.
+    return (s["name"] or s["code"]) if s else "the chosen site"
 
 
 async def evaluate(db: AsyncSession, doc: EsgDocument) -> tuple[list[dict], list[Target]]:
@@ -407,7 +409,85 @@ async def evaluate(db: AsyncSession, doc: EsgDocument) -> tuple[list[dict], list
             out.append(C.check("SPLIT", C.INFO, f"{num(t.value, 3)} {t.unit} of {meta['name'].lower()} over {(t.end - t.start).days + 1} days, shared by days: "
                                + "; ".join(f"{month_label(p.month)}, {p.days} days ({num(p.value, 3)} {t.unit})" for p in parts) + ".",
                                metricCode=t.metric_code))
+    out += await _duplicate_bill(db, doc, dt, fields)
+    if doc.plantId:
+        out += await _history_checks(db, doc, tg)
     return out, tg
+
+
+def _key_field(dt) -> str | None:
+    """The bill's own reference (bill or invoice number)."""
+    return next((f.name for f in dt.fields if f.name in ("billNo", "invoiceNo")), None)
+
+
+async def _duplicate_bill(db: AsyncSession, doc: EsgDocument, dt, fields: dict) -> list[dict]:
+    """The same bill counted twice, whatever the file: another copy (a photo, a re-download) has the same account and
+    the same bill number, or the same account and the same billing period."""
+    def v(fs, k):
+        return ((fs or {}).get(k) or {}).get("value")
+
+    acc = v(fields, dt.account_field) if dt.account_field else None
+    ref = v(fields, _key_field(dt)) if _key_field(dt) else None
+    start, end, _ = period_of(dt, fields)
+    if not acc and not ref:
+        return []
+    others = (await db.execute(select(EsgDocument).join(M.EsgEvidence, M.EsgEvidence.id == EsgDocument.evidenceId).where(
+        EsgDocument.partition == doc.partition, EsgDocument.id != doc.id, EsgDocument.docType == doc.docType,
+        EsgDocument.status.notin_([DOC_FAILED]), M.EsgEvidence.deletedAt.is_(None)))).scalars().all()
+    for o in others:
+        of = o.fieldsJson or {}
+        same_acc = acc is not None and dt.account_field and norm_ref(v(of, dt.account_field) or "") == norm_ref(acc)
+        same_ref = ref is not None and _key_field(dt) and norm_ref(v(of, _key_field(dt)) or "") == norm_ref(ref)
+        o_start, o_end, _ = period_of(dt, of)
+        same_period = start is not None and end is not None and (o_start, o_end) == (start, end)
+        if (same_acc or not dt.account_field) and (same_ref or (same_acc and same_period)):
+            what = f"bill {ref}" if same_ref else f"the bill for {start:%d %b %Y} to {end:%d %b %Y}"
+            when = o.createdAt.astimezone(IST).strftime("%d %b %Y") if o.createdAt else ""
+            return [C.check("DUPLICATE_BILL", C.BLOCK,
+                            f"This is {what}{f' for account {acc}' if acc else ''}, already uploaded on {when} as {o.originalName}. "
+                            "The same bill cannot be counted twice.", documentId=o.id)]
+    return []
+
+
+HISTORY_PCT = 40.0
+
+
+async def _history_checks(db: AsyncSession, doc: EsgDocument, tg: list[Target]) -> list[dict]:
+    """Each whole month the document covers, against the site's own last month and the same month last year,
+    while the contributor can still fix it."""
+    out: list[dict] = []
+    for t in tg:
+        meta = METRIC_BY_CODE.get(t.metric_code) or {}
+        try:
+            canon = to_canonical(t.value, t.unit, meta.get("unit") or t.unit)
+        except UnitError:
+            continue
+        factor = canon.value / t.value if t.value else 1.0
+        for part in C.split_by_month(t.start, t.end, t.value):
+            if part.days < C.days_in(part.month):
+                continue  # a part month says nothing about the month's total
+            value = part.value * factor
+            for label, back in (("last month", 1), ("the same month last year", 12)):
+                y, m = divmod(part.month.year * 12 + part.month.month - 1 - back, 12)
+                prev_month = date(y, m + 1, 1)
+                prev = (await db.execute(select(M.EsgActivityRecord).where(
+                    M.EsgActivityRecord.partition == doc.partition, M.EsgActivityRecord.plantId == doc.plantId,
+                    M.EsgActivityRecord.metricCode == t.metric_code, M.EsgActivityRecord.periodMonth == prev_month,
+                    M.EsgActivityRecord.isCurrent.is_(True),
+                    M.EsgActivityRecord.status.in_([M.REC_SUBMITTED, M.REC_APPROVED])))).scalar_one_or_none()
+                if prev is None or not prev.normalisedValue:
+                    continue
+                pct = (value - prev.normalisedValue) * 100 / prev.normalisedValue
+                if abs(pct) > HISTORY_PCT:
+                    unit = meta.get("unit") or t.unit
+                    out.append(C.check("HISTORY", C.WARN,
+                                       f"{meta.get('name', t.metric_code)} for {month_label(part.month)} is {num(value, 0)} {unit}, "
+                                       f"{num(abs(pct), 0)}% {'above' if pct > 0 else 'below'} {label} "
+                                       f"({num(prev.normalisedValue, 0)} {unit}, {month_label(prev_month)}). Check the bill; if it is right, "
+                                       "say why when you send it.", metricCode=t.metric_code, month=part.month.isoformat(),
+                                       previous=prev.normalisedValue, pct=round(pct, 1)))
+                    break  # one warning per month is enough
+    return out
 
 
 def _portion_conf(doc: EsgDocument, t: Target) -> tuple[float, bool, bool]:
@@ -514,6 +594,8 @@ def record_ai(t: M.EsgDataTask, override: dict | None = None) -> dict:
         fields["metricValue"] = {"value": round(sum(p["value"] for p in portions), 3), "unit": t.draftUnit,
                                  "confidence": min(p.get("confidence", 0.0) for p in portions),
                                  "corrected": any(p.get("corrected") for p in portions), "checked": all(p.get("checked") for p in portions)}
+    for k, v in fields.items():
+        v.setdefault("label", field_label(k))
     return {"fields": fields, "provider": d.get("provider"), "documentIds": d.get("documentIds") or [], "portions": portions,
             "coverage": d.get("coverage")}
 

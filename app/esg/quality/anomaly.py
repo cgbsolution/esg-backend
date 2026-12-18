@@ -18,6 +18,7 @@ from datetime import date
 
 from ..formatting import month as month_label
 from ..formatting import num
+from ..intake.doctypes import field_label
 
 ENGINE_VERSION = "2"  # 2: a field a person ticked as checked counts as checked; metricValue from bill reading
 BLOCK, WARN = "BLOCK", "WARN"
@@ -287,7 +288,7 @@ def evaluate(e: Entry, th: Thresholds = DEFAULTS) -> list[Finding]:
                       if k in OCR_KEY_FIELDS and not (f.get("corrected") or f.get("checked")) and f.get("confidence") is not None and f["confidence"] < (t or 0.85))
         if enabled and weak:
             add("OCR_LOW_CONFIDENCE", min(e.ocr_fields[k]["confidence"] for k in weak), t, 1.0,
-                f"Read from the bill with low confidence and not checked by a person: {', '.join(weak)}.")
+                f"Read from the bill with low confidence and not checked by a person: {', '.join(field_label(k) for k in weak)}.")
         enabled, _, t = on("EVIDENCE_VALUE_MISMATCH")
         fld = e.ocr_fields.get("metricValue") or e.ocr_fields.get(OCR_VALUE_FIELD.get(e.metric_code, ""))
         read = fld.get("value") if fld else None

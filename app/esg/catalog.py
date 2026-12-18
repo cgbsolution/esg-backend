@@ -10,6 +10,8 @@ filing". They are not to be used for a statutory filing as-is.
 
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 # (code, name, unit, dimension, category, frequency, siteScope, ownerFunction, evidenceRequired, sortOrder, hi, kn)
 _M = [
     # energy & fuel — plant monthly
@@ -40,6 +42,13 @@ _M = [
     ("WASTE_LANDFILL_T", "Waste to landfill", "t", "ENV", "WASTE", "MONTHLY", "SITE", "PLANT", False, 47, "लैंडफिल अपशिष्ट", "ಭೂಭರ್ತಿ ತ್ಯಾಜ್ಯ"),
     ("WASTE_INCINERATED_T", "Waste incinerated", "t", "ENV", "WASTE", "MONTHLY", "SITE", "PLANT", False, 48, "भस्मीकृत अपशिष्ट", "ದಹಿಸಿದ ತ್ಯಾಜ್ಯ"),
     ("EPR_PLASTIC_T", "EPR plastic packaging placed on market", "t", "ENV", "WASTE", "MONTHLY", "SITE", "PLANT", False, 49, "ईपीआर प्लास्टिक", "ಇಪಿಆರ್ ಪ್ಲಾಸ್ಟಿಕ್"),
+    # waste streams and routes added for the BRSR Core waste categories (A-H) and recovery / disposal by method
+    ("WASTE_PLASTIC_T", "Plastic waste", "t", "ENV", "WASTE", "MONTHLY", "SITE", "PLANT", False, 50, "प्लास्टिक अपशिष्ट", "ಪ್ಲಾಸ್ಟಿಕ್ ತ್ಯಾಜ್ಯ"),
+    ("WASTE_BIOMEDICAL_T", "Bio-medical waste", "t", "ENV", "WASTE", "MONTHLY", "SITE", "PLANT", False, 51, "जैव-चिकित्सा अपशिष्ट", "ಜೈವಿಕ-ವೈದ್ಯಕೀಯ ತ್ಯಾಜ್ಯ"),
+    ("WASTE_CND_T", "Construction and demolition waste", "t", "ENV", "WASTE", "MONTHLY", "SITE", "PLANT", False, 52, "निर्माण एवं विध्वंस अपशिष्ट", "ನಿರ್ಮಾಣ ಮತ್ತು ಕೆಡವುವಿಕೆ ತ್ಯಾಜ್ಯ"),
+    ("WASTE_BATTERY_T", "Battery waste", "t", "ENV", "WASTE", "MONTHLY", "SITE", "PLANT", False, 53, "बैटरी अपशिष्ट", "ಬ್ಯಾಟರಿ ತ್ಯಾಜ್ಯ"),
+    ("WASTE_REUSED_T", "Waste re-used", "t", "ENV", "WASTE", "MONTHLY", "SITE", "PLANT", False, 54, "पुनः उपयोग किया गया अपशिष्ट", "ಮರುಉಪಯೋಗಿಸಿದ ತ್ಯಾಜ್ಯ"),
+    ("WASTE_OTHER_DISPOSAL_T", "Waste sent to other disposal", "t", "ENV", "WASTE", "MONTHLY", "SITE", "PLANT", False, 55, "अन्य निपटान हेतु अपशिष्ट", "ಇತರ ವಿಲೇವಾರಿಗೆ ತ್ಯಾಜ್ಯ"),
     # production
     ("PRODUCTION_PIECES", "Production (pieces)", "pcs", "ECON", "PRODUCTION", "MONTHLY", "SITE", "PLANT", False, 60, "उत्पादन (पीस)", "ಉತ್ಪಾದನೆ (ತುಂಡುಗಳು)"),
     # safety — from the monthly safety return
@@ -126,6 +135,12 @@ NAME_TA = {
     "WASTE_LANDFILL_T": "நிலநிரப்புக்குச் சென்ற கழிவு",
     "WASTE_INCINERATED_T": "எரிக்கப்பட்ட கழிவு",
     "EPR_PLASTIC_T": "சந்தையில் விடப்பட்ட EPR பிளாஸ்டிக் பேக்கேஜிங்",
+    "WASTE_PLASTIC_T": "பிளாஸ்டிக் கழிவு",
+    "WASTE_BIOMEDICAL_T": "உயிரி மருத்துவக் கழிவு",
+    "WASTE_CND_T": "கட்டுமான மற்றும் இடிப்புக் கழிவு",
+    "WASTE_BATTERY_T": "பேட்டரிக் கழிவு",
+    "WASTE_REUSED_T": "மீண்டும் பயன்படுத்திய கழிவு",
+    "WASTE_OTHER_DISPOSAL_T": "பிற அகற்றலுக்கு அனுப்பிய கழிவு",
     "PRODUCTION_PIECES": "உற்பத்தி (துண்டுகள்)",
     "MANHOURS_H": "வேலை நேரம் (மனித மணிநேரம்)",
     "LTI_COUNT": "வேலை நேர இழப்புக் காயங்கள்",
@@ -147,6 +162,20 @@ METRICS = [
 ]
 METRIC_BY_CODE = {m["code"]: m for m in METRICS}
 
+# Waste: what each metric is in the BRSR waste table. Generated streams carry their category
+# (A plastic, B e-waste, C bio-medical, D construction & demolition, E battery, F radioactive,
+# G other hazardous, H other non-hazardous); routes carry recovery or disposal and the method.
+WASTE_CATEGORIES = {"A": "Plastic waste", "B": "E-waste", "C": "Bio-medical waste", "D": "Construction and demolition waste",
+                    "E": "Battery waste", "F": "Radioactive waste", "G": "Other hazardous waste", "H": "Other non-hazardous waste"}
+WASTE_ROLES = {
+    "WASTE_PLASTIC_T": ("GENERATED", "A"), "WASTE_EWASTE_T": ("GENERATED", "B"), "WASTE_BIOMEDICAL_T": ("GENERATED", "C"),
+    "WASTE_CND_T": ("GENERATED", "D"), "WASTE_BATTERY_T": ("GENERATED", "E"), "WASTE_ETP_SLUDGE_T": ("GENERATED", "G"),
+    "WASTE_HAZARDOUS_T": ("GENERATED", "G"), "WASTE_FABRIC_T": ("GENERATED", "H"), "WASTE_PACKAGING_T": ("GENERATED", "H"),
+    "WASTE_RECYCLED_T": ("RECOVERED", "RECYCLED"), "WASTE_REUSED_T": ("RECOVERED", "REUSED"), "WASTE_COPROCESSED_T": ("RECOVERED", "OTHER"),
+    "WASTE_INCINERATED_T": ("DISPOSED", "INCINERATION"), "WASTE_LANDFILL_T": ("DISPOSED", "LANDFILL"), "WASTE_OTHER_DISPOSAL_T": ("DISPOSED", "OTHER"),
+}
+assert set(WASTE_ROLES) <= set(METRIC_BY_CODE)
+
 # Monthly plant metrics in the contributor's task list (F1). Site-type
 # availability is decided by the generator (no solar task at a site with no solar).
 PLANT_TASK_METRICS = [
@@ -157,11 +186,45 @@ PLANT_TASK_METRICS = [
 ]
 
 # ── factor library ──────────────────────────────────────────────────────────
-_VERIFY = "Generic demo value — verify against the current published source before filing."
+# Grid emission factor of the Indian grid, by financial year, from the CEA CO2 Baseline Database for the
+# Indian Power Sector (weighted average, tCO2/MWh = kgCO2/kWh): (FY start year, factor, database version,
+# release date). A year is reported with its own year's factor once CEA publishes it; until then the
+# latest published factor carries forward.
+CEA_GRID = [
+    (2022, 0.716, "19.0", date(2023, 12, 20)),
+    (2023, 0.727, "20.0", date(2024, 12, 20)),
+    (2024, 0.710, "21.0", date(2025, 11, 20)),
+    (2025, 0.675, "22.0", date(2026, 8, 20)),
+]
+# IMF World Economic Outlook, implied PPP conversion rate for India (rupees per international dollar),
+# for the PPP-adjusted intensities of BRSR Core.
+PPP_INR_PER_INTL_USD = 20.02
+
+
+def factor_years(start_year: int, as_of: date | None = None) -> list[tuple[int, float, str, date]]:
+    """The factor sets a company starting in ``start_year`` would hold on ``as_of``: one per financial year
+    whose CEA factor had been published, the last one carrying forward. Each: (FY start year, grid factor,
+    CEA version, date the company published the set, three weeks after CEA)."""
+    as_of = as_of or date.today()
+    out = []
+    for y, v, ver, rel in CEA_GRID:
+        if rel > as_of:
+            break
+        if y >= start_year:
+            out.append((y, v, ver, rel + timedelta(days=21)))
+    if not out or out[0][0] != start_year:  # the first year's own factor is not out yet: start with the latest one
+        prior = [x for x in CEA_GRID if x[3] <= as_of]
+        y, v, ver, rel = prior[-1] if prior else CEA_GRID[0]
+        out.insert(0, (start_year, v, ver, max(rel, date(start_year, 4, 1)) + timedelta(days=21)))
+    return out
+
+
+def factor_set_name(start_year: int, cea_version: str) -> str:
+    return f"India factors {start_year}-{str(start_year + 1)[-2:]} (CEA v{cea_version})"
 
 # factorCode, activityMetricCode, scope, value, unit, citation, scope3Category
 _FACTORS_V1 = [
-    ("GRID_ELEC_IN", "ELEC_GRID_KWH", "S2", 0.716, "kgCO2e/kWh", "CEA CO2 Baseline Database — weighted average grid EF (v19 style)", None),
+    ("GRID_ELEC_IN", "ELEC_GRID_KWH", "S2", 0.727, "kgCO2e/kWh", "CEA CO2 Baseline Database", None),
     ("PPA_RENEWABLE", "ELEC_PPA_KWH", "S2", 0.0, "kgCO2e/kWh", "Contractual instrument — renewable PPA with certificates retired", None),
     ("SOLAR_ONSITE", "ELEC_SOLAR_KWH", "S2", 0.0, "kgCO2e/kWh", "On-site renewable generation", None),
     ("DIESEL", "DG_DIESEL_L", "S1", 2.68, "kgCO2e/L", "IPCC 2006 default (stationary combustion), DEFRA-style per-litre conversion", None),
@@ -190,26 +253,36 @@ _FACTORS_V1 = [
     ("S3_COMMUTE", "S3_C7_COMMUTE_PKM", "S3", 0.08, "kgCO2e/pkm", "Bus / two-wheeler mix", 7),
     ("S3_DOWNSTREAM_FREIGHT", "S3_C9_TKM", "S3", 0.105, "kgCO2e/tkm", "Road freight, average HGV", 9),
     ("S3_EOL_TEXTILE", "S3_C12_PRODUCT_T", "S3", 1200.0, "kgCO2e/t", "End-of-life textiles, landfill / incineration mix", 12),
-    ("PPP_INR_PER_USD", None, "ECON", 22.4, "INR/intl$", "IMF PPP conversion rate (for BRSR Core PPP-adjusted intensity)", None),
+    ("PPP_INR_PER_USD", None, "ECON", PPP_INR_PER_INTL_USD, "INR/intl$",
+     "IMF World Economic Outlook database — implied PPP conversion rate for India (rupees per international dollar), for the "
+     "PPP-adjusted intensities of BRSR Core", None),
 ]
 
 FACTOR_SET_CODE = "IN-GENERIC"
 
 
-def factor_rows(version: int) -> list[dict]:
-    """Version 2 (effective 1 Oct) updates the grid factor and diesel factor —
-    the mid-year change injected as defect #6."""
+def factor_rows(version: int = 1, *, start_year: int = 2023, as_of: date | None = None) -> list[dict]:
+    """The factors of set ``version`` (1 = the first financial year of ``factor_years``). Only the grid factor
+    changes from year to year."""
+    years = factor_years(start_year, as_of or date(2026, 12, 31))
+    fy_start, grid, ver, _pub = years[min(version, len(years)) - 1]
+    last = version >= len(years)
     rows = []
     for code, metric, scope, value, unit, cite, s3 in _FACTORS_V1:
-        if version >= 2 and code == "GRID_ELEC_IN":
-            value, cite = 0.727, "CEA CO2 Baseline Database — weighted average grid EF (v20 style)"
-        if version >= 2 and code == "DIESEL":
-            value = 2.70
+        if code == "GRID_ELEC_IN":
+            value = grid
+            cite = (f"CEA CO2 Baseline Database for the Indian Power Sector, version {ver}: weighted average emission factor of the "
+                    f"grid, {CEA_YEAR_LABEL(ver)}" + ("; used for later months until CEA publishes the next year's factor" if last else ""))
         rows.append({
             "factorCode": code, "activityMetricCode": metric, "scope": scope, "value": value,
-            "unit": unit, "citation": f"{cite}. {_VERIFY}", "scope3Category": s3,
+            "unit": unit, "citation": f"{cite}.", "scope3Category": s3,
         })
     return rows
+
+
+def CEA_YEAR_LABEL(ver: str) -> str:  # noqa: N802
+    y = next(y for y, _v, vv, _r in CEA_GRID if vv == ver)
+    return f"FY {y}-{str(y + 1)[-2:]}"
 
 
 # ── calculated results ──────────────────────────────────────────────────────
@@ -235,8 +308,8 @@ RESULTS = {
     "WATER_INTENSITY_PPP": ("Water intensity per USD million revenue (PPP)", "kL/USD mn PPP", "WATER"),
     "WATER_PER_PIECE": ("Water per piece produced", "L/piece", "WATER"),
     "WASTE_TOTAL_T": ("Total waste generated", "t", "WASTE"),
-    "WASTE_RECOVERED_T": ("Waste recovered (recycled + co-processed)", "t", "WASTE"),
-    "WASTE_DISPOSED_T": ("Waste disposed (landfill + incineration)", "t", "WASTE"),
+    "WASTE_RECOVERED_T": ("Waste recovered (recycled, re-used or other recovery)", "t", "WASTE"),
+    "WASTE_DISPOSED_T": ("Waste disposed (incineration, landfill or other disposal)", "t", "WASTE"),
     "WASTE_INTENSITY_REV": ("Waste intensity per ₹ crore revenue", "t/₹ crore", "WASTE"),
     "WASTE_INTENSITY_PPP": ("Waste intensity per USD million revenue (PPP)", "t/USD mn PPP", "WASTE"),
     "LTIFR": ("LTIFR (per million hours)", "per mn h", "SAFETY"),
@@ -275,14 +348,43 @@ RESULTS = {
     "GHG_S3_C9": ("Scope 3 — Cat 9 Downstream transport", "tCO2e", "SCOPE3"),
     "GHG_S3_C12": ("Scope 3 — Cat 12 End-of-life of sold products", "tCO2e", "SCOPE3"),
     "GHG_S3_TOTAL": ("Scope 3 — total of categories covered", "tCO2e", "SCOPE3"),
+    # BRSR Core breakdowns (engine 5 and later)
+    "GHG_S1_CO2_TCO2E": ("Scope 1 — carbon dioxide (CO2)", "tCO2e", "GHG"),
+    "GHG_S1_CH4_TCO2E": ("Scope 1 — methane (CH4)", "tCO2e", "GHG"),
+    "GHG_S1_N2O_TCO2E": ("Scope 1 — nitrous oxide (N2O)", "tCO2e", "GHG"),
+    "GHG_S1_HFC_TCO2E": ("Scope 1 — hydrofluorocarbons (HFCs)", "tCO2e", "GHG"),
+    "GHG_S1_PFC_TCO2E": ("Scope 1 — perfluorocarbons (PFCs)", "tCO2e", "GHG"),
+    "GHG_S1_SF6_TCO2E": ("Scope 1 — sulphur hexafluoride (SF6)", "tCO2e", "GHG"),
+    "GHG_S1_NF3_TCO2E": ("Scope 1 — nitrogen trifluoride (NF3)", "tCO2e", "GHG"),
+    "ELEC_RENEWABLE_PCT": ("Renewable share of electricity", "%", "ENERGY"),
+    "ENERGY_PER_PIECE": ("Energy per piece produced", "MJ/piece", "ENERGY"),
+    "WASTE_PER_PIECE": ("Waste per 1,000 pieces produced", "kg/1,000 pieces", "WASTE"),
+    **{f"WASTE_CAT_{k}_T": (f"Waste generated — {v.lower()} ({k})", "t", "WASTE") for k, v in WASTE_CATEGORIES.items()},
+    "WASTE_REC_RECYCLED_T": ("Waste recovered — recycled", "t", "WASTE"),
+    "WASTE_REC_REUSED_T": ("Waste recovered — re-used", "t", "WASTE"),
+    "WASTE_REC_OTHER_T": ("Waste recovered — other recovery operations", "t", "WASTE"),
+    "WASTE_DIS_INCINERATION_T": ("Waste disposed — incineration", "t", "WASTE"),
+    "WASTE_DIS_LANDFILL_T": ("Waste disposed — landfilling", "t", "WASTE"),
+    "WASTE_DIS_OTHER_T": ("Waste disposed — other disposal operations", "t", "WASTE"),
+    **{f"WATER_DIS_{d}_{t}_KL": (f"Water discharged — {dl}, {tl}", "kL", "WATER")
+       for d, dl in (("SURFACE", "to surface water"), ("GROUND", "to groundwater"), ("SEA", "to seawater"),
+                     ("THIRD", "to third parties"), ("OTHER", "other"))
+       for t, tl in (("NT", "no treatment"), ("T", "with treatment"))},
 }
 
 # BRSR Core attributes (SEBI BRSR Core, Annexure I) -> result codes
 CORE_ATTRIBUTES = {
-    1: ("Green-house gas (GHG) footprint", ["GHG_S1_TCO2E", "GHG_S2_LB_TCO2E", "GHG_INTENSITY_REV", "GHG_INTENSITY_PPP"]),
-    2: ("Water footprint", ["WATER_WITHDRAWAL_KL", "WATER_CONSUMPTION_KL", "WATER_INTENSITY_REV", "WATER_INTENSITY_PPP", "WATER_DISCHARGE_KL"]),
-    3: ("Energy footprint", ["ENERGY_TOTAL_GJ", "ENERGY_RENEWABLE_PCT", "ENERGY_INTENSITY_REV", "ENERGY_INTENSITY_PPP"]),
-    4: ("Embracing circularity — waste management", ["WASTE_TOTAL_T", "WASTE_INTENSITY_REV", "WASTE_INTENSITY_PPP", "WASTE_RECOVERED_T", "WASTE_DISPOSED_T"]),
+    1: ("Green-house gas (GHG) footprint", ["GHG_S1_TCO2E", "GHG_S1_CO2_TCO2E", "GHG_S1_CH4_TCO2E", "GHG_S1_N2O_TCO2E", "GHG_S1_HFC_TCO2E",
+                                            "GHG_S1_PFC_TCO2E", "GHG_S1_SF6_TCO2E", "GHG_S1_NF3_TCO2E", "GHG_S2_LB_TCO2E",
+                                            "GHG_INTENSITY_REV", "GHG_INTENSITY_PPP", "GHG_PER_PIECE"]),
+    2: ("Water footprint", ["WATER_WITHDRAWAL_KL", "WATER_CONSUMPTION_KL", "WATER_INTENSITY_REV", "WATER_INTENSITY_PPP", "WATER_PER_PIECE",
+                            "WATER_DISCHARGE_KL", *[f"WATER_DIS_{d}_{t}_KL" for d in ("SURFACE", "GROUND", "SEA", "THIRD", "OTHER") for t in ("NT", "T")]]),
+    3: ("Energy footprint", ["ENERGY_TOTAL_GJ", "ENERGY_RENEWABLE_PCT", "ELEC_RENEWABLE_PCT", "ENERGY_INTENSITY_REV", "ENERGY_INTENSITY_PPP",
+                             "ENERGY_PER_PIECE"]),
+    4: ("Embracing circularity — waste management", ["WASTE_TOTAL_T", *[f"WASTE_CAT_{k}_T" for k in "ABCDEFGH"], "WASTE_INTENSITY_REV",
+                                                     "WASTE_INTENSITY_PPP", "WASTE_PER_PIECE", "WASTE_RECOVERED_T", "WASTE_REC_RECYCLED_T",
+                                                     "WASTE_REC_REUSED_T", "WASTE_REC_OTHER_T", "WASTE_DISPOSED_T", "WASTE_DIS_INCINERATION_T",
+                                                     "WASTE_DIS_LANDFILL_T", "WASTE_DIS_OTHER_T"]),
     5: ("Enhancing employee well-being and safety", ["WELLBEING_SPEND_PCT_REV", "LTIFR", "FATALITIES", "PERM_DISABILITIES"]),
     6: ("Enabling gender diversity in business", ["WAGES_FEMALE_PCT", "POSH_COMPLAINTS", "POSH_PCT_FEMALE", "POSH_UPHELD"]),
     7: ("Enabling inclusive development", ["MSME_SOURCING_PCT", "INDIA_SOURCING_PCT", "WAGES_SMALL_TOWN_PCT"]),

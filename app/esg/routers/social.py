@@ -3,7 +3,8 @@
 * ``/forms``: the BRSR social and governance forms, one per table, a year at a time:
   draft, submit, then approve or return as a whole (maker ≠ checker).
 * ``/policies`` and ``/policy-matrix``: the policy register and the BRSR Section B
-  policy and management process matrix built from it.
+  policy and management process matrix built from it; ``/policy-answers``: the
+  Section B answers kept per year beside the register (questions 5 to 9 and 12).
 * ``/safeops360``: the live safety feed: the state of each month, the syncs, a
   sync now, the link settings, and (for the demo instance only) the controls that
   stand in for people working in SafeOps360.
@@ -35,6 +36,7 @@ from ..safeops360 import mock as SM
 from ..safeops360 import sync as SY
 from ..social import catalog as C
 from ..social import forms as F
+from ..social import policies as PM
 from ..social.policies import policy_matrix
 
 router = APIRouter(prefix="/api/esg/social", tags=["esg-social"])
@@ -317,6 +319,110 @@ async def retire_policy(pid: str, body: RetireIn, ctx: EsgCtx = Depends(_dep("ES
 @router.get("/policy-matrix")
 async def policy_matrix_route(fy: str | None = None, ctx: EsgCtx = Depends(_dep("ESG.READ")), db: AsyncSession = Depends(get_db)):
     return await policy_matrix(db, ctx.partition, _fy(fy))
+
+
+# ── Section B answers kept beside the register (questions 5 to 9 and 12) ─────
+class PrincipleAnswerIn(BaseModel):
+    fy: str
+    commitments: str | None = Field(default=None, max_length=4000)
+    performance: str | None = Field(default=None, max_length=4000)
+    notCoveredReasons: list[str] = Field(default_factory=list)
+    notCoveredOther: str | None = Field(default=None, max_length=2000)
+    reason: str | None = None
+
+
+class GovernanceIn(BaseModel):
+    fy: str
+    directorStatement: str | None = Field(default=None, max_length=8000)
+    authorityName: str | None = Field(default=None, max_length=200)
+    authorityDesignation: str | None = Field(default=None, max_length=200)
+    authorityDin: str | None = Field(default=None, max_length=20)
+    hasCommittee: bool | None = None
+    committeeDetails: str | None = Field(default=None, max_length=4000)
+    reason: str | None = None
+
+
+def _clean(v):
+    return (v.strip() or None) if isinstance(v, str) else v
+
+
+async def _save_answer(db: AsyncSession, ctx: EsgCtx, row, new: bool, fields: tuple[str, ...], vals: dict, entity: str, detail: dict,
+                       reason: str | None) -> dict:
+    """Keep one Section B answer: version and audit like a policy edit; nothing is written when nothing changed."""
+    before = {f: getattr(row, f) for f in fields} if not new else {}
+    if not new and before == vals:
+        return {"id": row.id, "version": row.version, "changed": False}
+    if new and not any(v not in (None, []) for v in vals.values()):
+        return {"id": None, "version": 0, "changed": False}
+    for f, v in vals.items():
+        setattr(row, f, v)
+    row.updatedById = ctx.user.id
+    if new:
+        row.version = 1
+        db.add(row)
+        await db.flush()
+        await audit(db, ctx.partition, ctx.user, f"{entity}_CREATE", type(row).__name__, row.id, detail,
+                    after={**{k: v for k, v in vals.items() if v not in (None, [])}, "version": 1}, reason=reason)
+    else:
+        row.version += 1
+        await audit(db, ctx.partition, ctx.user, f"{entity}_UPDATE", type(row).__name__, row.id, detail,
+                    before={**{k: v for k, v in before.items() if vals[k] != v}, "version": row.version - 1},
+                    after={**{k: v for k, v in vals.items() if before[k] != v}, "version": row.version}, reason=reason)
+    await db.commit()
+    return {"id": row.id, "version": row.version, "changed": True}
+
+
+@router.get("/policy-answers")
+async def policy_answers(fy: str | None = None, ctx: EsgCtx = Depends(_dep("ESG.READ")), db: AsyncSession = Depends(get_db)):
+    out = await PM.answers(db, ctx.partition, _fy(fy))
+    names = await user_names(db, {p["updatedById"] for p in out["principles"]} | {out["governance"]["updatedById"]})
+    for a in [*out["principles"], out["governance"]]:
+        a["updatedBy"] = names.get(a.pop("updatedById") or "")
+    return out | {"canEdit": ctx.has("ESG.REPORT")}
+
+
+@router.put("/policy-answers/principles/{principle}")
+async def save_principle_answer(principle: str, body: PrincipleAnswerIn, ctx: EsgCtx = Depends(_dep("ESG.REPORT")),
+                                db: AsyncSession = Depends(get_db)):
+    if principle not in PRINCIPLES:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Principles are P1 to P9")
+    fy = _fy(body.fy)
+    bad = [r for r in body.notCoveredReasons if r not in PM.NOT_COVERED_REASONS]
+    if bad:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Reasons are {', '.join(PM.NOT_COVERED_REASONS)}, not {', '.join(bad)}")
+    vals = {"commitments": _clean(body.commitments), "performance": _clean(body.performance),
+            "notCoveredReasons": [r for r in PM.NOT_COVERED_REASONS if r in body.notCoveredReasons], "notCoveredOther": _clean(body.notCoveredOther)}
+    if "OTHER" in vals["notCoveredReasons"] and not vals["notCoveredOther"]:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Say what the other reason is")
+    if vals["notCoveredOther"] and "OTHER" not in vals["notCoveredReasons"]:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose 'any other reason' to give one in words")
+    if vals["notCoveredReasons"] and (await PM.register(db, ctx.partition, fy))[1][principle]:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            f"A policy covers {principle} at the end of {fy}, so question 12 does not apply to it")
+    row = (await db.execute(select(PM.EsgPolicyPrinciple).where(PM.EsgPolicyPrinciple.partition == ctx.partition, PM.EsgPolicyPrinciple.fy == fy,
+                                                               PM.EsgPolicyPrinciple.principle == principle))).scalar_one_or_none()
+    new = row is None
+    if new:
+        row = PM.EsgPolicyPrinciple(partition=ctx.partition, fy=fy, principle=principle)
+    return await _save_answer(db, ctx, row, new, PM.PRINCIPLE_FIELDS, vals, "POLICY_ANSWER", {"fy": fy, "principle": principle}, _clean(body.reason))
+
+
+@router.put("/policy-answers/governance")
+async def save_governance_answer(body: GovernanceIn, ctx: EsgCtx = Depends(_dep("ESG.REPORT")), db: AsyncSession = Depends(get_db)):
+    fy = _fy(body.fy)
+    vals = {f: _clean(getattr(body, f)) for f in PM.GOVERNANCE_FIELDS}
+    if vals["authorityDin"] and not (vals["authorityDin"].isdigit() and len(vals["authorityDin"]) == 8):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A DIN is 8 digits")
+    if vals["hasCommittee"] and not vals["committeeDetails"]:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Give the committee's details: its name, members and how often it meets")
+    if not vals["hasCommittee"]:
+        vals["committeeDetails"] = None
+    row = (await db.execute(select(PM.EsgPolicyGovernance).where(PM.EsgPolicyGovernance.partition == ctx.partition,
+                                                                PM.EsgPolicyGovernance.fy == fy))).scalar_one_or_none()
+    new = row is None
+    if new:
+        row = PM.EsgPolicyGovernance(partition=ctx.partition, fy=fy)
+    return await _save_answer(db, ctx, row, new, PM.GOVERNANCE_FIELDS, vals, "POLICY_GOVERNANCE", {"fy": fy}, _clean(body.reason))
 
 
 # ── SafeOps360 ──────────────────────────────────────────────────────────────

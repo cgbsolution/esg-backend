@@ -8,8 +8,12 @@ Where the jobs run:
 
 * ``INNGEST_EVENT_KEY`` / ``INNGEST_SIGNING_KEY`` (or ``INNGEST_DEV=1``) set:
   Inngest calls them at ``/api/inngest``, with its own retries and schedule.
-* Not set: ``emit`` runs the job at once in this process, and
-  ``python -m scripts.run_due_jobs`` runs whatever schedule is due.
+* Not set: ``emit`` runs the job at once in this process, the API runs the
+  schedule itself once a minute (``jobs.scheduler``; ``ESG_SCHEDULER=off`` stops
+  it), and ``python -m scripts.run_due_jobs`` runs whatever schedule is due.
+
+A slot runs once however many processes ask: the run's idempotency key is unique
+in the database, and only the call whose insert wins the key runs the job.
 """
 
 from __future__ import annotations
@@ -21,10 +25,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import db as core_db
+from app.models._base import gen_id
 
 from ..formatting import IST
 from ..models_platform import EsgJobRun
@@ -64,23 +70,48 @@ def backoff(attempt: int) -> float:
     return 2.0 * 4 ** (attempt - 1)
 
 
+STALE_RUN = timedelta(hours=2)  # a run still RUNNING after this belongs to a process that stopped
+
+
+async def _claim(s: AsyncSession, name: str, payload: dict, now: datetime, key: str,
+                 retry_failed_after: timedelta | None) -> str | None:
+    """Take the key for this call, in one statement each so two processes cannot both win.
+    A new key is inserted; a failed run is taken over (after ``retry_failed_after``), and so
+    is a run left RUNNING by a stopped process. Returns the run id, or None if another has it."""
+    t = _utcnow()
+    fresh = {"job": name, "partition": payload.get("partition"), "payloadJson": payload, "status": "RUNNING", "dueAt": now,
+             "attempt": 1, "startedAt": t, "finishedAt": None, "error": None}
+    rid = (await s.execute(pg_insert(EsgJobRun).values(id=gen_id(), idempotencyKey=key, **fresh)
+                           .on_conflict_do_nothing(index_elements=["idempotencyKey"]).returning(EsgJobRun.id))).scalar_one_or_none()
+    if rid is None:
+        failed = EsgJobRun.status == "FAILED"
+        if retry_failed_after:
+            failed = and_(failed, EsgJobRun.finishedAt < t - retry_failed_after)
+        rid = (await s.execute(update(EsgJobRun).where(EsgJobRun.idempotencyKey == key, or_(
+            failed, and_(EsgJobRun.status == "RUNNING", EsgJobRun.startedAt < t - STALE_RUN)))
+            .values(**fresh, resultJson=None).returning(EsgJobRun.id).execution_options(synchronize_session=False))).scalar_one_or_none()
+    await s.commit()
+    return rid
+
+
 async def run(name: str, payload: dict | None = None, *, now: datetime | None = None, key: str | None = None,
-              sleep: Callable[[float], Awaitable[None]] = asyncio.sleep) -> EsgJobRun:
+              sleep: Callable[[float], Awaitable[None]] = asyncio.sleep, retry_failed_after: timedelta | None = None) -> EsgJobRun:
     """Run a job to the end, retrying with backoff. ``key`` makes it run once only:
-    a second call with the same key returns the first run."""
+    a second call with the same key returns the first run (a failed one runs again,
+    once ``retry_failed_after`` has passed since it failed)."""
     spec, payload, now = JOBS[name], payload or {}, now or _utcnow()
     async with core_db.new_session() as s:
         if key:
-            seen = (await s.execute(select(EsgJobRun).where(EsgJobRun.idempotencyKey == key))).scalar_one_or_none()
-            if seen and seen.status != "FAILED":
-                return seen
-            row = seen or EsgJobRun(idempotencyKey=key)
+            rid = await _claim(s, name, payload, now, key, retry_failed_after)
+            row = (await s.execute(select(EsgJobRun).where(EsgJobRun.idempotencyKey == key)
+                                   .execution_options(populate_existing=True))).scalar_one()
+            if rid is None:
+                return row
         else:
-            row = EsgJobRun()
-        row.job, row.partition, row.payloadJson, row.status, row.dueAt = name, payload.get("partition"), payload, "RUNNING", now
-        row.startedAt, row.finishedAt, row.error = _utcnow(), None, None
-        s.add(row)
-        await s.commit()
+            row = EsgJobRun(job=name, partition=payload.get("partition"), payloadJson=payload, status="RUNNING", dueAt=now,
+                            startedAt=_utcnow())
+            s.add(row)
+            await s.commit()
         for attempt in range(1, spec.retries + 1):
             row.attempt = attempt
             try:
@@ -133,13 +164,34 @@ def last_due(cron: str, now: datetime, look_back: timedelta = timedelta(days=8))
     return None
 
 
-async def run_due(now: datetime | None = None) -> list[EsgJobRun]:
-    """Run every scheduled job whose latest slot has not run yet. Safe to call as often as you like."""
+def next_due(cron: str, now: datetime, look_ahead: timedelta = timedelta(days=8)) -> datetime | None:
+    """The first minute after ``now`` when this schedule is due."""
+    t = now.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    stop = t + look_ahead
+    while t <= stop:
+        if cron_matches(cron, t):
+            return t
+        t += timedelta(minutes=1)
+    return None
+
+
+def slot_key(name: str, due: datetime) -> str:
+    return f"{name}@{due.isoformat()}"
+
+
+async def run_due(now: datetime | None = None, *, retry_failed_after: timedelta | None = None) -> list[EsgJobRun]:
+    """Run every scheduled job whose latest slot has not run yet. Safe to call as often as you
+    like, from as many processes as you like: each slot runs once. One job failing to start
+    does not stop the others."""
     now, out = now or _utcnow(), []
     for spec in JOBS.values():
         due = last_due(spec.cron, now) if spec.cron else None
-        if due:
-            out.append(await run(spec.name, now=now, key=f"{spec.name}@{due.isoformat()}"))
+        if not due:
+            continue
+        try:
+            out.append(await run(spec.name, now=now, key=slot_key(spec.name, due), retry_failed_after=retry_failed_after))
+        except Exception:  # noqa: BLE001 - the database or the job's set-up failed; the next call tries again
+            log.exception("scheduled job %s could not start", spec.name)
     return out
 
 

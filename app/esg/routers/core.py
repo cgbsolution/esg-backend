@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_db
 from app.models.user import User
 
+from .. import close
 from .. import models as M
 from ..access import EsgCtx, assert_period_open, audit, client_ip, fy_bounds, fy_of, get_period, need_site, require_esg
 from ..ai.client import AiError, drafting
@@ -25,8 +26,9 @@ from ..calc_manifest import replay
 from ..catalog import METRIC_BY_CODE, METRICS, RESULTS
 from ..common import (latest_run, metric_meta, month_label, parse_month, read_bytes, rec_out, result_label,
                       site_map, store_bytes, user_names)
-from ..dq import RULES, run_dq
-from ..formatting import day as fmt_day, display_rules
+from ..dq import RULES, missing_evidence, run_dq
+from ..formatting import IST, day as fmt_day, display_rules
+from ..intake.doctypes import field_label
 from ..frameworks import seed_catalogue
 from ..models_quality import AN_OPEN, AN_OVERRIDDEN, REASON_CODES, EsgEntryAnomaly
 from ..quality import service as quality
@@ -135,6 +137,10 @@ async def set_period_status(month: str, body: PeriodStatusIn, ctx: EsgCtx = Depe
     return {"ok": True, "status": p.status}
 
 
+def _n(n: int, one: str, many: str) -> str:
+    return one if n == 1 else many
+
+
 @router.post("/periods/{month}/lock")
 async def lock_period(month: str, ctx: EsgCtx = Depends(require_esg("ESG.LOCK")), db: AsyncSession = Depends(get_db)):
     m = parse_month(month)
@@ -143,22 +149,32 @@ async def lock_period(month: str, ctx: EsgCtx = Depends(require_esg("ESG.LOCK"))
     sm = await site_map(db, ctx.partition)
     await run_dq(db, ctx.partition, [m], {k: v["name"] for k, v in sm.items()})
     await db.flush()
+    # The same three counts as Close readiness, so the refusal and the card always agree.
     blockers = (await db.execute(select(M.EsgDataQualityIssue).where(
         M.EsgDataQualityIssue.partition == ctx.partition, M.EsgDataQualityIssue.periodMonth == m,
         M.EsgDataQualityIssue.status == M.DQ_OPEN, M.EsgDataQualityIssue.severity == M.SEV_BLOCKER))).scalars().all()
-    if blockers:
-        await db.commit()
-        raise HTTPException(status.HTTP_409_CONFLICT, {
-            "message": f"{len(blockers)} BLOCKER data-quality issue(s) are open for {month_label(m)}. Resolve them before locking.",
-            "issueIds": [b.id for b in blockers]})
+    dq = [b for b in blockers if b.ruleCode != "DQ.EVIDENCE_MISSING"]
+    no_bill = await missing_evidence(db, ctx.partition, [m])
     flagged = sum((await quality.open_blocks(db, ctx.partition, m)).values())
-    if flagged:
+    total = len(dq) + len(no_bill) + flagged
+    if total:
+        await db.commit()
+        parts = []
+        if dq:
+            parts.append(f"{len(dq)} in data quality")
+        if flagged:
+            parts.append(f"{flagged} flagged {_n(flagged, 'value', 'values')}, waiting or returned")
+        if no_bill:
+            parts.append(f"{len(no_bill)} {_n(len(no_bill), 'value needs its bill', 'values need their bills')}")
         raise HTTPException(status.HTTP_409_CONFLICT, {
-            "message": f"{flagged} blocking flag(s) on values waiting for review in {month_label(m)}. Approve with a reason or return them first."})
+            "message": f"{month_label(m)} cannot be locked: {total} {_n(total, 'blocker is', 'blockers are')} open "
+                       f"({'; '.join(parts)}). Resolve them before locking.",
+            "blockers": total, "dataQuality": len(dq), "flagged": flagged, "evidenceMissing": len(no_bill),
+            "issueIds": [b.id for b in dq], "recordIds": [r.id for r in no_bill]})
     pending = (await db.execute(select(func.count()).select_from(M.EsgDataTask).where(
         M.EsgDataTask.partition == ctx.partition, M.EsgDataTask.periodMonth == m, M.EsgDataTask.status != M.TASK_APPROVED))).scalar_one()
     if pending:
-        raise HTTPException(status.HTTP_409_CONFLICT, {"message": f"{pending} data task(s) for {month_label(m)} are not approved yet."})
+        raise HTTPException(status.HTTP_409_CONFLICT, {"message": f"{pending} data {_n(pending, 'task', 'tasks')} for {month_label(m)} {_n(pending, 'is', 'are')} not approved yet."})
     try:
         run, _res, ih, oh = await run_calculation(db, ctx.partition, await _all_fys(db, ctx.partition), ctx.user.id, title=f"{month_label(m)} lock")
     except RestatementRequired as e:
@@ -178,6 +194,15 @@ async def _last_value(db: AsyncSession, plant: str, metric: str, month: date):
     return r
 
 
+def _today_ist() -> date:
+    return datetime.now(IST).date()
+
+
+def _overdue(t: M.EsgDataTask, today: date | None = None) -> bool:
+    """Past its due date and still with the plant (not yet sent, or returned for correction)."""
+    return t.status in (M.TASK_OPEN, M.TASK_RETURNED) and t.dueDate < (today or _today_ist())
+
+
 def _task_out(t: M.EsgDataTask, sites: dict, names: dict, last: M.EsgActivityRecord | None = None) -> dict:
     meta = METRIC_BY_CODE.get(t.metricCode, {})
     return {"id": t.id, "plantId": t.plantId, "siteCode": sites.get(t.plantId, {}).get("code"), "siteName": sites.get(t.plantId, {}).get("name"),
@@ -185,7 +210,7 @@ def _task_out(t: M.EsgDataTask, sites: dict, names: dict, last: M.EsgActivityRec
             "metricName": meta.get("name"), "metricNameHi": meta.get("nameHi"), "metricNameKn": meta.get("nameKn"),
             "metricNameTa": meta.get("nameTa"),
             "unit": meta.get("unit"), "category": meta.get("category"), "evidenceRequired": meta.get("evidenceRequired"),
-            "sortOrder": meta.get("sortOrder"), "dueDate": t.dueDate.isoformat(), "status": t.status, "assigneeId": t.assigneeId,
+            "sortOrder": meta.get("sortOrder"), "dueDate": t.dueDate.isoformat(), "overdue": _overdue(t), "status": t.status, "assigneeId": t.assigneeId,
             "assigneeName": names.get(t.assigneeId), "checkerId": t.checkerId, "checkerName": names.get(t.checkerId),
             "currentRecordId": t.currentRecordId, "draftValue": t.draftValue, "draftUnit": t.draftUnit,
             "draftEvidenceIds": t.draftEvidenceIds or [], "lastComment": t.lastComment,
@@ -208,6 +233,7 @@ async def my_tasks(month: str | None = None, ctx: EsgCtx = Depends(require_esg("
         done = sum(1 for t in its if t["status"] in (M.TASK_SUBMITTED, M.TASK_APPROVED))
         summary.append({"month": mth, "label": month_label(date.fromisoformat(mth)), "total": len(its), "done": done,
                         "returned": sum(1 for t in its if t["status"] == M.TASK_RETURNED),
+                        "overdue": sum(1 for t in its if t["overdue"]),
                         "pct": round(done * 100 / len(its)) if its else 0,
                         "dueDate": min(t["dueDate"] for t in its)})
     return {"items": items, "summary": summary}
@@ -323,7 +349,7 @@ async def extract(task_id: str, body: ExtractIn, ctx: EsgCtx = Depends(require_e
     if t.metricCode.startswith("ELEC_") and (fields.get("unitsKwh") or {}).get("value") is not None:
         suggested = {"value": fields["unitsKwh"]["value"], "unit": "kWh", "confidence": fields["unitsKwh"]["confidence"]}
     t.draftAiFields = {"provider": out.get("provider"), "evidenceId": e.id,
-                       "fields": {k: dict(v, corrected=False, original=v.get("value")) for k, v in fields.items()}}
+                       "fields": {k: dict(v, corrected=False, original=v.get("value"), label=field_label(k)) for k, v in fields.items()}}
     db.add(M.EsgAiDraft(partition=ctx.partition, kind="EXTRACTION", provider=prov.name, prompt=f"extract_bill:{e.sha256}",
                         output=str(fields)[:4000], requestedById=ctx.user.id))
     await audit(db, ctx.partition, ctx.user, "AI_EXTRACT", "EsgEvidence", e.id, {"provider": prov.name})
@@ -582,6 +608,9 @@ async def _reviewable(db, ctx, task_id) -> tuple[M.EsgDataTask, M.EsgActivityRec
     if t.status != M.TASK_SUBMITTED or not t.currentRecordId:
         raise HTTPException(status.HTTP_409_CONFLICT, "Nothing is waiting for review on this task")
     r = await db.get(M.EsgActivityRecord, t.currentRecordId)
+    # Only someone who covers the value's site may approve or return it. _get_task already refused a task of
+    # another site; the record is checked too, so a record that names another site is never decided here.
+    need_site(ctx, r.plantId)
     if r.makerId == ctx.user.id:
         # maker ≠ checker — enforced here, server-side, whatever the UI shows
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You entered this value, so you cannot also approve it (maker ≠ checker).")
@@ -824,25 +853,56 @@ async def record_detail(record_id: str, ctx: EsgCtx = Depends(require_esg(None))
             "audit": [{"action": a.action, "actor": a.actorLabel, "at": a.createdAt.isoformat(), "detail": a.detailJson, "hash": a.hash[:12]} for a in trail]}
 
 
-@router.get("/evidence/{evidence_id}/download")
-async def download_evidence(evidence_id: str, request: Request, ctx: EsgCtx = Depends(require_esg(None)), db: AsyncSession = Depends(get_db)):
+# Files a browser shows by itself without running anything in the page (no HTML, no SVG).
+VIEWABLE_TYPES = frozenset({"application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain", "text/csv"})
+
+
+async def _readable_evidence(db: AsyncSession, ctx: EsgCtx, evidence_id: str) -> M.EsgEvidence:
+    """The file, if this caller may open it: an assessor only for locked periods, anyone else only for their sites."""
     e = await db.get(M.EsgEvidence, evidence_id)
     if e is None or e.partition != ctx.partition:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Evidence not found")
+    linked = (await db.execute(select(M.EsgActivityRecord.periodMonth, M.EsgActivityRecord.plantId)
+                               .join(M.EsgEvidenceLink, M.EsgEvidenceLink.recordId == M.EsgActivityRecord.id)
+                               .where(M.EsgEvidenceLink.evidenceId == e.id))).all()
     if not ctx.has("ESG.READ"):
-        linked = (await db.execute(select(M.EsgActivityRecord.periodMonth).join(M.EsgEvidenceLink, M.EsgEvidenceLink.recordId == M.EsgActivityRecord.id)
-                                   .where(M.EsgEvidenceLink.evidenceId == e.id))).scalars().all()
         locked = {p.periodMonth for p in (await db.execute(select(M.EsgReportingPeriod).where(
             M.EsgReportingPeriod.partition == ctx.partition, M.EsgReportingPeriod.status.in_([M.PERIOD_LOCKED, M.PERIOD_RESTATED])))).scalars()}
-        if not ctx.has("ESG.ASSURE") or not linked or any(m not in locked for m in linked):
+        if not ctx.has("ESG.ASSURE") or not linked or any(m not in locked for m, _ in linked):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Evidence for unlocked periods is not available")
-    elif e.plantId:
-        need_site(ctx, e.plantId)
-    db.add(M.EsgEvidenceAccess(evidenceId=e.id, userId=ctx.user.id, actorLabel=ctx.user.email, action="DOWNLOAD", ip=client_ip(request)))
-    await audit(db, ctx.partition, ctx.user, "EVIDENCE_DOWNLOAD", "EsgEvidence", e.id, {"ip": client_ip(request)})
+    else:
+        # the file's own site, else the sites of the entries it is attached to
+        for plant in {e.plantId} if e.plantId else {p for _, p in linked}:
+            need_site(ctx, plant)
+    return e
+
+
+async def _send_evidence(db: AsyncSession, ctx: EsgCtx, request: Request, e: M.EsgEvidence, action: str) -> Response:
+    ip = client_ip(request)
+    db.add(M.EsgEvidenceAccess(evidenceId=e.id, userId=ctx.user.id, actorLabel=ctx.user.email, action=action, ip=ip))
+    await audit(db, ctx.partition, ctx.user, f"EVIDENCE_{action}", "EsgEvidence", e.id, {"ip": ip, "file": e.originalName})
     await db.commit()
     return Response(read_bytes(e.storageKey), media_type=e.mimeType,
-                    headers={"Content-Disposition": f'inline; filename="{e.originalName}"', "X-Evidence-Sha256": e.sha256})
+                    headers={"Content-Disposition": f'inline; filename="{e.originalName}"', "X-Evidence-Sha256": e.sha256,
+                             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/evidence/{evidence_id}/download")
+async def download_evidence(evidence_id: str, request: Request, ctx: EsgCtx = Depends(require_esg(None)), db: AsyncSession = Depends(get_db)):
+    e = await _readable_evidence(db, ctx, evidence_id)
+    if not ctx.has("ESG.READ") and not ctx.setting.assessorDownloads:
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "Assessors can open evidence files here but not download them. The company can allow downloads in its settings.")
+    return await _send_evidence(db, ctx, request, e, "DOWNLOAD")
+
+
+@router.get("/evidence/{evidence_id}/view")
+async def view_evidence(evidence_id: str, request: Request, ctx: EsgCtx = Depends(require_esg(None)), db: AsyncSession = Depends(get_db)):
+    """Open a file in the browser (PDF, picture or text), logged like a download."""
+    e = await _readable_evidence(db, ctx, evidence_id)
+    if e.mimeType not in VIEWABLE_TYPES:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "This type of file cannot be shown in the browser.")
+    return await _send_evidence(db, ctx, request, e, "VIEW")
 
 
 # ── F3: data quality + close readiness ──────────────────────────────────────
@@ -1003,49 +1063,16 @@ async def dq_resolve(issue_id: str, body: ResolveIn, ctx: EsgCtx = Depends(requi
     return {"ok": True, "status": i.status}
 
 
+# Monthly figures expected from a feed (not a contributor task), by site type.
 @router.get("/close-readiness")
 async def close_readiness(month: str | None = None, ctx: EsgCtx = Depends(require_esg("ESG.READ")), db: AsyncSession = Depends(get_db)):
     if month:
-        m = parse_month(month)
+        period = await get_period(db, ctx.partition, parse_month(month))
     else:
-        # earliest open / in-review month that actually has data tasks (a legacy import can create older empty months)
-        with_tasks = select(M.EsgDataTask.periodMonth).where(M.EsgDataTask.partition == ctx.partition).distinct()
-        p = (await db.execute(select(M.EsgReportingPeriod).where(M.EsgReportingPeriod.partition == ctx.partition,
-                                                                M.EsgReportingPeriod.status.in_([M.PERIOD_IN_REVIEW, M.PERIOD_OPEN]),
-                                                                M.EsgReportingPeriod.periodMonth.in_(with_tasks))
-                              .order_by(M.EsgReportingPeriod.periodMonth).limit(1))).scalar_one_or_none()
-        if p is None:
+        period = await close.default_month(db, ctx.partition)
+        if period is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No open period")
-        m = p.periodMonth
-    period = await get_period(db, ctx.partition, m)
-    sites = await site_map(db, ctx.partition)
-    tasks = (await db.execute(select(M.EsgDataTask).where(M.EsgDataTask.partition == ctx.partition, M.EsgDataTask.periodMonth == m))).scalars().all()
-    issues = (await db.execute(select(M.EsgDataQualityIssue).where(M.EsgDataQualityIssue.partition == ctx.partition,
-                                                                   M.EsgDataQualityIssue.periodMonth == m))).scalars().all()
-    flagged = await quality.open_blocks(db, ctx.partition, m)
-    rows = []
-    for pid, s in sites.items():
-        if not ctx.can_see_site(pid):
-            continue
-        ts = [t for t in tasks if t.plantId == pid]
-        iss = [i for i in issues if i.plantId == pid and i.status == M.DQ_OPEN]
-        approved = sum(1 for t in ts if t.status == M.TASK_APPROVED)
-        rows.append({"plantId": pid, "siteCode": s["code"], "siteName": s["name"], "siteType": s["siteType"], "tasks": len(ts),
-                     "approved": approved, "submitted": sum(1 for t in ts if t.status == M.TASK_SUBMITTED),
-                     "returned": sum(1 for t in ts if t.status == M.TASK_RETURNED), "open": sum(1 for t in ts if t.status == M.TASK_OPEN),
-                     "completenessPct": round(approved * 100 / len(ts)) if ts else 100,
-                     "blockers": sum(1 for i in iss if i.severity == M.SEV_BLOCKER) + flagged.get(pid, 0),
-                     "anomalyBlocks": flagged.get(pid, 0), "warnings": sum(1 for i in iss if i.severity == M.SEV_WARN),
-                     "info": sum(1 for i in iss if i.severity == M.SEV_INFO)})
-    total_t = sum(r["tasks"] for r in rows)
-    total_a = sum(r["approved"] for r in rows)
-    blockers = sum(1 for i in issues if i.status == M.DQ_OPEN and i.severity == M.SEV_BLOCKER) + sum(flagged.values())
-    return {"month": m.isoformat(), "label": month_label(m), "fy": period.fy, "periodStatus": period.status,
-            "completenessPct": round(total_a * 100 / total_t) if total_t else 100, "openBlockers": blockers,
-            "anomalyBlocks": sum(flagged.values()),
-            "openWarnings": sum(1 for i in issues if i.status == M.DQ_OPEN and i.severity == M.SEV_WARN),
-            "canLock": blockers == 0 and total_a == total_t and period.status not in (M.PERIOD_LOCKED, M.PERIOD_RESTATED),
-            "sites": rows}
+    return await close.readiness(db, ctx.partition, period, ctx.can_see_site)
 
 
 # ── F4: calculation + lineage ───────────────────────────────────────────────
@@ -1343,7 +1370,8 @@ def _set_out(s: M.EmissionFactorSet, names: dict, n: int | None = None) -> dict:
     return {"id": s.id, "code": s.code, "version": s.version, "name": s.name, "source": s.source, "status": s.status,
             "effectiveFrom": s.effectiveFrom.isoformat(), "effectiveTo": s.effectiveTo.isoformat() if s.effectiveTo else None,
             "publishedBy": names.get(s.publishedById), "publishedById": s.publishedById, "publishedAt": s.publishedAt.isoformat() if s.publishedAt else None,
-            "supersedesId": s.supersedesId, "notes": s.notes, "factorCount": n, "createdAt": s.createdAt.isoformat() if s.createdAt else None}
+            "supersedesId": s.supersedesId, "notes": s.notes, "approvalReason": s.approvalReason, "factorCount": n,
+            "createdAt": s.createdAt.isoformat() if s.createdAt else None}
 
 
 @router.get("/factors/sets")
@@ -1451,8 +1479,15 @@ async def preview_set(set_id: str, ctx: EsgCtx = Depends(require_esg("ESG.READ")
     return {"setId": s.id, "effectiveFrom": s.effectiveFrom.isoformat(), "fys": fys, "diff": diff, "affectedDisclosures": affected}
 
 
+class ApproveSetIn(BaseModel):
+    reason: str | None = None
+
+
 @router.post("/factors/sets/{set_id}/approve")
-async def approve_set(set_id: str, ctx: EsgCtx = Depends(require_esg("ESG.FACTOR_APPROVE")), db: AsyncSession = Depends(get_db)):
+async def approve_set(set_id: str, body: ApproveSetIn | None = None, ctx: EsgCtx = Depends(require_esg("ESG.FACTOR_APPROVE")),
+                      db: AsyncSession = Depends(get_db)):
+    """Publish a draft set. A reason is required: the figures it moves are flagged for a restatement, and the
+    reason goes with them (set, audit trail, flags) so a reader of the restated year can see why."""
     s = await db.get(M.EmissionFactorSet, set_id)
     if s is None or s.partition != ctx.partition:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Factor set not found")
@@ -1460,6 +1495,11 @@ async def approve_set(set_id: str, ctx: EsgCtx = Depends(require_esg("ESG.FACTOR
         raise HTTPException(status.HTTP_409_CONFLICT, "Only a draft set can be approved")
     if s.publishedById == ctx.user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "The person who drafted this set cannot also approve it")
+    reason = ((body.reason if body else None) or "").strip()
+    if len(reason) < 10:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "Give the reason for this factor version (at least 10 characters), for example the publication it comes from. "
+                            "It is shown with every figure the change moves.")
     fys = sorted({f for f in await _all_fys(db, ctx.partition) if f >= fy_of(s.effectiveFrom)})
     _, before, _, _ = await run_calculation(db, ctx.partition, fys, ctx.user.id, persist=False)
     published = (await db.execute(select(M.EmissionFactorSet).where(M.EmissionFactorSet.partition == ctx.partition,
@@ -1470,7 +1510,7 @@ async def approve_set(set_id: str, ctx: EsgCtx = Depends(require_esg("ESG.FACTOR
             p.status = M.FACTOR_SUPERSEDED
         elif p.effectiveTo is None or p.effectiveTo > s.effectiveFrom:
             p.effectiveTo = s.effectiveFrom
-    s.status, s.publishedAt, s.publishedById = M.FACTOR_PUBLISHED, _now(), ctx.user.id
+    s.status, s.publishedAt, s.publishedById, s.approvalReason = M.FACTOR_PUBLISHED, _now(), ctx.user.id, reason
     await db.flush()
     # No run here: a published factor never changes a final run silently. The figures it moves
     # are flagged and wait for a restatement run, which the calculations page asks for.
@@ -1479,12 +1519,17 @@ async def approve_set(set_id: str, ctx: EsgCtx = Depends(require_esg("ESG.FACTOR
     for d in diff:
         db.add(M.EsgDisclosureFlag(partition=ctx.partition, fy=d["fy"], resultCode=d["resultCode"], reason="FACTOR_CHANGE", refId=s.id,
                                    beforeValue=d["before"], afterValue=d["after"]))
+    locked = (await db.execute(select(M.EsgReportingPeriod.periodMonth).where(
+        M.EsgReportingPeriod.partition == ctx.partition, M.EsgReportingPeriod.periodMonth >= s.effectiveFrom,
+        M.EsgReportingPeriod.status.in_([M.PERIOD_LOCKED, M.PERIOD_RESTATED])))).scalars().all()
     await audit(db, ctx.partition, ctx.user, "FACTOR_SET_PUBLISH", "EmissionFactorSet", s.id,
-                {"changed": len(diff), "fys": sorted({d["fy"] for d in diff}), "restatementRequired": bool(diff)})
+                {"changed": len(diff), "fys": sorted({d["fy"] for d in diff}), "restatementRequired": bool(diff), "reason": reason,
+                 "lockedMonthsAffected": len(locked)})
     sm = await site_map(db, ctx.partition)
     await run_dq(db, ctx.partition, [s.effectiveFrom], {k: v["name"] for k, v in sm.items()})
     await db.commit()
-    return {"ok": True, "recalculated": 0, "changed": len(diff), "restatementRequired": bool(diff), "diff": diff}
+    return {"ok": True, "recalculated": 0, "changed": len(diff), "restatementRequired": bool(diff), "diff": diff, "reason": reason,
+            "lockedMonthsAffected": len(locked)}
 
 
 @router.get("/flags")
@@ -1500,6 +1545,12 @@ async def disclosure_flags(fy: str | None = None, ctx: EsgCtx = Depends(require_
 
 @router.get("/audit")
 async def audit_log(entityId: str | None = None, limit: int = 200, ctx: EsgCtx = Depends(require_esg("ESG.READ")), db: AsyncSession = Depends(get_db)):
+    # An audit row names no site, and many rows are company-wide (settings, locks, engagements), so a site
+    # filter could never be complete: the whole trail is for people who cover every site. Someone at a site
+    # reads a value's own history on the value (GET /records/{id}), which checks the site.
+    if not ctx.all_sites and not set(await site_map(db, ctx.partition)) <= set(ctx.site_ids):
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "The company audit trail is open to people who cover every site. A value's history is on the value's page.")
     q = select(M.EsgAuditLog).where(M.EsgAuditLog.partition == ctx.partition)
     if entityId:
         q = q.where(M.EsgAuditLog.entityId == entityId)

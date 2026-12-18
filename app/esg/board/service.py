@@ -73,7 +73,8 @@ ELEC = {"ELEC_GRID_KWH": "grid", "ELEC_PPA_KWH": "ppa", "ELEC_SOLAR_KWH": "solar
 # results whose source records the paper reads (everything else is read without them)
 WITH_RECORDS = {"PRODUCTION_PIECES", "WATER_WITHDRAWAL_KL", "GHG_S2_LB_TCO2E", "ENERGY_RENEWABLE_GJ", "LTIFR"}
 NEEDED = ({c for k in DECOMPOSED for c in (k.code, k.rev, k.ppp, k.piece) if c} | WITH_RECORDS | {c for w in WAGE_CELLS.values() for c in w}
-          | {"REVENUE_INR", "GHG_S3_TOTAL", "S3_SHARE_SUPPLIER_TOTAL", "ENERGY_RENEWABLE_PCT", "WASTE_RECOVERED_T", "WASTE_DISPOSED_T", "WOMEN_PCT"})
+          | {"REVENUE_INR", "GHG_S3_TOTAL", "S3_SHARE_SUPPLIER_TOTAL", "ENERGY_RENEWABLE_PCT", "ELEC_RENEWABLE_PCT", "WASTE_RECOVERED_T",
+             "WASTE_DISPOSED_T", "WOMEN_PCT"})
 
 
 def fy_year(fy: str) -> int:
@@ -293,7 +294,8 @@ def _intensity(book: Book, k: Kpi, ppp: dict | None) -> list[dict]:
 
 def _basic(book: Book, code: str, label: str, better: str, *, dp: int | None = None) -> dict:
     cur, prv = book.fig(code, book.fy, dp=dp), book.fig(code, book.prior, dp=dp)
-    pct = yoy(cur and cur["value"], prv and prv["value"])
+    # The change is worked out from the full values, as on the overview, never from the rounded ones shown.
+    pct = yoy(book.value(code, book.fy), book.value(code, book.prior))
     return {"code": code, "label": label, "unit": RESULTS[code][1], "betterWhen": better, "current": cur, "prior": prv,
             "yoyPct": pct, "trend": trend(pct, better)}
 
@@ -429,11 +431,13 @@ async def _missions(db: AsyncSession, partition: str, fy: str) -> tuple[dict, li
 
 
 async def _assurance(db: AsyncSession, partition: str) -> dict:
+    from ..assurance_counts import query_counts  # the one count of assessor queries (Overview, dashboard, assessor)
     Q = M.AssessorQuery
-    rows = (await db.execute(select(Q).where(Q.partition == partition, Q.status == "OPEN").order_by(Q.createdAt))).scalars().all()
-    answered = (await db.execute(select(func.count()).select_from(Q).where(Q.partition == partition, Q.status == "ANSWERED"))).scalar_one()
+    counts = await query_counts(db, partition)
+    rows = (await db.execute(select(Q).where(Q.partition == partition, Q.status == "OPEN", Q.engagementId.in_(sorted(counts.active) or ["-"]))
+                             .order_by(Q.createdAt))).scalars().all()
     now = datetime.now(timezone.utc)
-    return {"openQueries": len(rows), "answeredQueries": answered,
+    return {"openQueries": counts.open, "answeredQueries": counts.answered,
             "open": [{"id": q.id, "resultCode": q.resultCode, "label": result_label(q.resultCode), "fy": q.fy,
                       "question": q.question if len(q.question) <= 240 else q.question[:237] + "...",
                       "raisedAt": q.createdAt.isoformat() if q.createdAt else None,
@@ -523,7 +527,8 @@ async def paper(db: AsyncSession, partition: str, company: str, fy: str, compare
         t.update(kind="DECOMPOSED", intensity=_intensity(book, k, ppp), decomposition=dec[k.code])
         tiles.append(t)
     tiles.append({**_scope3(book), "kind": "SCOPE3"})
-    tiles.append({**await _re_electricity(book), "kind": "RE_ELECTRICITY", "targetCode": "ENERGY_RENEWABLE_PCT"})
+    # the renewable objective tracks the renewable share of electricity: the figure this tile shows
+    tiles.append({**await _re_electricity(book), "kind": "RE_ELECTRICITY", "targetCode": "ELEC_RENEWABLE_PCT", "scoresShown": True})
     tiles.append({**await _water(book, db, partition), "kind": "WATER_SOURCES"})
     tiles.append({**_waste(book), "kind": "WASTE_SPLIT", "targetCode": "WASTE_DISPOSED_T"})
     tiles.append({**await _ltifr(book, db, partition), "kind": "LTIFR"})
@@ -531,7 +536,8 @@ async def paper(db: AsyncSession, partition: str, company: str, fy: str, compare
     tiles.append({**_wages(book), "kind": "WAGES"})
     for t in tiles:
         code = t.get("targetCode") or t["code"]
-        cur = book.value(code, fy) if code != t["code"] else (t["current"] or {}).get("value")
+        shown = code == t["code"] or t.pop("scoresShown", False)
+        cur = (t["current"] or {}).get("value") if shown else book.value(code, fy)
         t["target"] = overlay(objectives, code, fy, cur)
 
     close = await _close_summary(db, partition)

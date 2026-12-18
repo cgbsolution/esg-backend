@@ -56,11 +56,20 @@ def secret_status(ref: str | None) -> dict[str, bool]:
     return {p: bool(secret(ref, p)) for p in SECRET_PARTS}
 
 
+# What each part of a connector's secret is called on screen (the server's own names stay off it).
+PART_LABEL = {"USERNAME": "user name", "PASSWORD": "password", "PRIVATE_KEY": "private key", "HOST_KEY": "server host key",
+              "TOKEN": "access token", "HMAC": "signing secret"}
+
+
+def _where(ref: str | None) -> str:
+    return f"credentials reference {ref_name(ref)}" if ref_name(ref) else "this connector (no credentials reference set)"
+
+
 def _need(ref: str | None, *parts: str) -> None:
-    missing = [p for p in parts if not secret(ref, p)]
+    missing = [PART_LABEL.get(p, p.lower()) for p in parts if not secret(ref, p)]
     if missing:
-        names = ", ".join(f"ESG_CONN_{ref_name(ref) or '<REF>'}_{p}" for p in missing)
-        raise Permanent(f"The connector's credentials are not set up on the server: {names}.")
+        what = missing[0] if len(missing) == 1 else ", ".join(missing[:-1]) + " and " + missing[-1]
+        raise Permanent(f"The connector's {what} {'is' if len(missing) == 1 else 'are'} not set on the server for {_where(ref)}.")
 
 
 def _safe(e: Exception) -> str:
@@ -88,13 +97,13 @@ def sftp_fetch(config: dict, ref: str | None, seen: set[str]) -> list[Fetched]:
         key_type, key_b64 = secret(ref, "HOST_KEY").split()[:2]
         client.get_host_keys().add(f"[{host}]:{port}" if port != 22 else host, key_type, paramiko.PKey.from_type_string(key_type, base64.b64decode(key_b64)))
     except Exception as e:  # noqa: BLE001
-        raise Permanent(f"ESG_CONN_{ref_name(ref)}_HOST_KEY is not a valid host key ({_safe(e)}).") from e
+        raise Permanent(f"The server host key stored for {_where(ref)} is not a valid host key ({_safe(e)}).") from e
     pkey = None
     if secret(ref, "PRIVATE_KEY"):
         try:
             pkey = paramiko.PKey.from_private_key(io.StringIO(secret(ref, "PRIVATE_KEY")))
         except Exception as e:  # noqa: BLE001
-            raise Permanent(f"ESG_CONN_{ref_name(ref)}_PRIVATE_KEY could not be read ({_safe(e)}).") from e
+            raise Permanent(f"The private key stored for {_where(ref)} could not be read ({_safe(e)}).") from e
     try:
         client.connect(host, port=port, username=secret(ref, "USERNAME"), password=secret(ref, "PASSWORD"), pkey=pkey,
                        timeout=30, banner_timeout=30, auth_timeout=30, look_for_keys=False, allow_agent=False)

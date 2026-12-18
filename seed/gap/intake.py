@@ -3,8 +3,8 @@
 1. Each company gets an inbound address tag, ``bills+<tag>@`` (``settingsJson.inboundTag``).
 2. Every site gets an electricity meter. Unit 08 carries the account printed on the
    synthetic BESCOM bills of the golden set; Unit 06 the gas and water accounts.
-   Every other account is a placeholder marked TODO, for the business team to
-   replace with the consumer number on the site's own bill.
+   Every other site carries the consumer number and meter printed on its own
+   bills (``seed.esg_demo.documents.site_accounts``).
 3. Unit 08's contributor has uploaded the April BESCOM bill (16 Apr to 15 May) and
    confirmed it. April is already approved, so only its 15 days of May are a draft,
    waiting for the next bill: the demo is to upload ``bescom-ht-2026-05.pdf`` from
@@ -27,6 +27,8 @@ from app.esg.flags import load_flags
 from app.esg.intake import service as S
 from app.esg.models_intake import DOC_CONFIRMED, DOC_DRAFTED, EsgDocument, EsgSiteMeter
 from app.models.user import User
+from seed import clock
+from seed.esg_demo import documents as D
 from seed.gap.bills import BILLS, render
 from seed.tenants import Tenant
 
@@ -48,8 +50,8 @@ async def _meters(db: AsyncSession, t: Tenant) -> int:
         plant = by_code.get(t.code(s["code"]))
         if plant is None:
             continue
-        rows = KNOWN.get(s["code"]) or [("ELECTRICITY", None, f"TODO-{t.code(s['code'])}-E1", None,
-                                          "TODO: replace with the consumer number printed on this site's electricity bill")]
+        acc, meter_no = D.site_accounts(t.code(s["code"]), s.get("type", ""), s.get("state", ""))
+        rows = KNOWN.get(s["code"]) or [("ELECTRICITY", D.electricity_issuer(s.get("state", "")), acc["ELEC"], meter_no, "Main incomer")]
         for kind, issuer, acc, meter, label in rows:
             if (kind, acc) in have:
                 continue
@@ -59,6 +61,8 @@ async def _meters(db: AsyncSession, t: Tenant) -> int:
 
 
 async def _demo_bill(db: AsyncSession, t: Tenant) -> str:
+    if clock.review_month() != clock.AUTHORED_REVIEW:
+        return "April 2026 test bill not loaded (the seed's months are not the tests' months)"
     bill = next(b for b in BILLS if b.file == DEMO_BILL)
     content = render(bill)
     sha = hashlib.sha256(content).hexdigest()

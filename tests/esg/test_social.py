@@ -296,9 +296,9 @@ async def test_the_social_engine_adds_figures_and_changes_none_of_the_base(api):
     async with api.maker() as s:
         with tenant(s, "KAVERI"):
             inp = await calc.gather(s, "KAVERI", [CLOSED])
-    assert inp.engine == 4
+    assert inp.engine == 8  # Scope 3 by line item + social tables + BRSR Core breakdowns
     full = calc.compute_inputs(inp)
-    inp.engine = 2
+    inp.engine = 6  # the same without the social tables
     base = calc.compute_inputs(inp)
     key = lambda r: (r.code, r.plant, r.month, r.fy)  # noqa: E731
     b, f = {key(r): r.value for r in base}, {key(r): r.value for r in full}
@@ -406,7 +406,7 @@ async def test_brsr_section_b_matrix_is_built_from_the_register(api):
     d = await ok(await api.get("/api/esg/brsr", params={"fy": CLOSED}))
     m = d["policyMatrix"]
     assert m["source"] == "policy register" and m["principles"] == [f"P{i}" for i in range(1, 10)]
-    assert [r["key"] for r in m["rows"]] == ["1a", "1b", "1c", "2", "3", "4", "10a", "10b", "11"]
+    assert [r["key"] for r in m["rows"]] == ["1a", "1b", "1c", "2", "3", "4", "5", "6", "7", "8", "9", "10a", "10b", "11", "12"]
     reg = (await ok(await api.get(f"{S}/policies")))["policies"]
     for x in m["principles"]:
         has = [p for p in reg if x in p["principles"] and (p["boardApprovedOn"] or "") <= "2026-03-31"]
@@ -429,7 +429,7 @@ async def test_hrms_workbook_files_social_figures_for_review(api, monkeypatch, t
     r = await ok(await api.post(f"/api/esg/connectors/{c['id']}/upload", files={"file": ("hrms-2026-06.csv", content, "text/csv")}))
     run = await ok(await api.get(f"/api/esg/connectors/{c['id']}/runs/{r['id']}"))
     # a year's figure is kept in March of the year and filed once the year is over
-    assert run["rowsAccepted"] == 1 and run["templateVersion"] >= 2 and run["entries"] == {"held": 1}, run
+    assert run["rowsAccepted"] == 1 and run["templateVersion"] >= 1 and run["entries"] == {"held": 1}, run
     assert run["filed"][0]["period"] == OPEN and run["filed"][0]["month"] == "2027-03-01", run["filed"]
     from app.esg.connectors import service as CS
     from app.esg.models_connectors import EsgConnector

@@ -150,7 +150,8 @@ def test_bill_reading_rules_only_for_read_bills():
     fields = {"unitsKwh": {"value": 376000, "confidence": 0.62, "corrected": False}, "billNo": {"value": "B1", "confidence": 0.97}}
     assert codes(evaluate(grid(376000, ocr_fields=fields))) == set()  # typed in: no reading to check
     found = evaluate(grid(376000, ocr=True, ocr_fields=fields))
-    assert codes(found) == {"OCR_LOW_CONFIDENCE"} and "unitsKwh" in found[0].explanation
+    assert codes(found) == {"OCR_LOW_CONFIDENCE"} and "Units (kWh)" in found[0].explanation
+    assert "unitsKwh" not in found[0].explanation  # the field's name as printed on the bill, not its key
     fields["unitsKwh"]["corrected"] = True
     assert codes(evaluate(grid(376000, ocr=True, ocr_fields=fields))) == set()
     found = evaluate(grid(380000, ocr=True, ocr_fields={"unitsKwh": {"value": 376000, "confidence": 0.97}}))

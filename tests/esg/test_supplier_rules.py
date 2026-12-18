@@ -159,11 +159,16 @@ def test_data_quality_score():
 def test_reminder_days_and_weekly_overdue():
     cam = SimpleNamespace(reminderDaysJson=[14, 7, 2], overdueEveryDays=7)
     due = date(2027, 1, 31)
-    sent = {d: S.reminder_due(cam, due, due + timedelta(days=d)) for d in range(-20, 30)}
-    assert [d for d, v in sent.items() if v and v[0] == "reminder"] == [-14, -7, -2]
-    assert [d for d, v in sent.items() if v and v[0] == "overdue"] == [1, 8, 15, 22, 29]
-    assert sent[0] is None, "nothing on the due date itself"
-    assert S.reminder_due(SimpleNamespace(reminderDaysJson=[5], overdueEveryDays=3), due, due + timedelta(days=4)) == ("overdue", 4)
+    last, sent = due - timedelta(days=20), {}  # invited 20 days before; the job runs every day
+    for d in range(-19, 30):
+        v = S.reminder_due(cam, due, due + timedelta(days=d), last)
+        if v:
+            sent[d], last = v, due + timedelta(days=d)
+    assert [d for d, v in sent.items() if v[0] == "reminder"] == [-14, -7, -2]
+    assert [d for d, v in sent.items() if v[0] == "overdue"] == [1, 8, 15, 22, 29]
+    assert 0 not in sent, "nothing on the due date itself"
+    assert S.reminder_due(SimpleNamespace(reminderDaysJson=[5], overdueEveryDays=3), due, due + timedelta(days=4),
+                          due - timedelta(days=5)) == ("overdue", 4)
 
 
 # ── emails ──────────────────────────────────────────────────────────────────

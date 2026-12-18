@@ -73,6 +73,16 @@ async def _apply(db: AsyncSession, partition: str, x: M.EsgRestatement, approver
         db.add(new)
     old.isCurrent, old.status = False, M.REC_SUPERSEDED
     await db.flush()
+    # The restated value keeps the old value's files: linked, not only listed, so the bill is found
+    # by the missing-bill check and opens from the new record like any other.
+    linked = set((await db.execute(select(M.EsgEvidenceLink.evidenceId).where(M.EsgEvidenceLink.recordId == new.id))).scalars().all())
+    carried = (await db.execute(select(M.EsgEvidenceLink.evidenceId).where(M.EsgEvidenceLink.recordId == old.id))).scalars().all()
+    for eid in dict.fromkeys([*carried, *(new.evidenceIds or [])]):
+        if eid not in linked:
+            db.add(M.EsgEvidenceLink(evidenceId=eid, recordId=new.id))
+    if carried and not new.evidenceIds:
+        new.evidenceIds = list(dict.fromkeys(carried))
+    await db.flush()
     if old.taskId:
         t = await db.get(M.EsgDataTask, old.taskId)
         if t is not None and t.currentRecordId == old.id:

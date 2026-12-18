@@ -16,10 +16,12 @@ from .. import jobs, params
 from .. import models as M
 from .. import models_platform as P
 from ..access import EsgCtx, audit, require_esg
+from ..catalog import RESULTS
 from ..common import site_map, user_names
 from ..flags import FLAGS, set_flag
 from ..formatting import DISPLAY_DEFAULTS, display_rules
 from ..notify import mail_ready
+from ..xbrl import NCNAME, company_map
 
 router = APIRouter(prefix="/api/esg", tags=["esg-admin"])
 ADMIN = require_esg("ESG.ADMIN")
@@ -37,12 +39,22 @@ class SettingsIn(BaseModel):
     aiEnabled: bool | None = None
     aiProvider: str | None = Field(None, pattern="^(mock|anthropic|azure_openai)$")
     defaultLocale: str | None = Field(None, pattern="^(en|hi|kn|ta)$")
+    assessorDownloads: bool | None = None  # off: assessors open evidence in the browser only
 
 
 def _settings(s: M.EsgTenantSetting) -> dict:
     return {"companyName": s.companyName, "shortName": s.shortName or s.companyName, "cin": s.cin, "logoUrl": s.logoUrl, "fyStartMonth": s.fyStartMonth,
             "display": display_rules(s.displayJson), "xbrlEntryPoint": s.xbrlEntryPoint, "xbrlTaxonomyVersion": s.xbrlTaxonomyVersion,
-            "aiEnabled": s.aiEnabled, "aiProvider": s.aiProvider, "defaultLocale": s.defaultLocale}
+            "aiEnabled": s.aiEnabled, "aiProvider": s.aiProvider, "defaultLocale": s.defaultLocale,
+            "assessorDownloads": bool(s.assessorDownloads), "xbrlMap": _xbrl_map_out(s)}
+
+
+def _xbrl_map_out(s: M.EsgTenantSetting) -> dict | None:
+    m = company_map(s.settingsJson)
+    if m is None:
+        return None
+    return {"namespace": m["namespace"], "prefix": m["prefix"], "taxonomyVersion": m.get("taxonomyVersion"),
+            "elements": len(m["elements"]), "loadedAt": m.get("loadedAt"), "loadedBy": m.get("loadedBy")}
 
 
 @router.get("/settings")
@@ -59,7 +71,7 @@ async def patch_settings(body: SettingsIn, ctx: EsgCtx = Depends(ADMIN), db: Asy
         if bad := [k for k, v in d.items() if k not in DISPLAY_DEFAULTS or not 0 <= v <= 6]:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Decimals must be between 0 and 6 ({', '.join(bad)}).")
         changes["displayJson"] = d
-    for k in ("companyName", "shortName", "aiEnabled", "aiProvider", "defaultLocale"):
+    for k in ("companyName", "shortName", "aiEnabled", "aiProvider", "defaultLocale", "assessorDownloads"):
         if k in changes and changes[k] is None:
             changes.pop(k)
     before = {k: getattr(s, k) for k in changes}
@@ -68,6 +80,49 @@ async def patch_settings(body: SettingsIn, ctx: EsgCtx = Depends(ADMIN), db: Asy
     await audit(db, ctx.partition, ctx.user, "SETTINGS_UPDATE", "EsgTenantSetting", s.id, before=before, after=changes)
     await db.commit()
     return {"ok": True, **_settings(s)}
+
+
+class XbrlMapIn(BaseModel):
+    namespace: str = Field(min_length=8, max_length=300, pattern=r"^(https?://|urn:)\S+$")
+    prefix: str = Field(min_length=1, max_length=40)
+    taxonomyVersion: str | None = Field(None, max_length=60)
+    elements: dict[str, str] = Field(min_length=1, max_length=2000)
+
+
+@router.put("/settings/xbrl-map")
+async def put_xbrl_map(body: XbrlMapIn, ctx: EsgCtx = Depends(ADMIN), db: AsyncSession = Depends(get_db)):
+    """The element map of the SEBI BRSR taxonomy: which taxonomy element carries each figure. Replaces the one loaded before."""
+    elements = {k.strip(): v.strip() for k, v in body.elements.items() if k.strip() and v.strip()}
+    unknown = sorted(k for k in elements if k not in RESULTS)
+    bad = sorted(v for v in set(elements.values()) | {body.prefix} if not NCNAME.match(v))
+    if unknown or bad:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+            "message": " ".join(x for x in (
+                f"{len(unknown)} figure code{'s are' if len(unknown) != 1 else ' is'} not in the portal (use the template's resultCode column)."
+                if unknown else "",
+                f"{len(bad)} name{'s are' if len(bad) != 1 else ' is'} not a valid XBRL element or prefix name." if bad else "") if x),
+            "unknownCodes": unknown[:50], "badNames": bad[:50]})
+    s = await db.get(M.EsgTenantSetting, ctx.setting.id)
+    before = _xbrl_map_out(s)
+    m = {"namespace": body.namespace.strip(), "prefix": body.prefix.strip(), "taxonomyVersion": (body.taxonomyVersion or "").strip() or None,
+         "elements": elements, "loadedAt": datetime.now(timezone.utc).isoformat(), "loadedBy": ctx.user.name}
+    s.settingsJson = {**(s.settingsJson or {}), "xbrlMap": m}
+    await audit(db, ctx.partition, ctx.user, "XBRL_MAP_LOAD", "EsgTenantSetting", s.id, {"elements": len(elements)},
+                before=before, after=_xbrl_map_out(s))
+    await db.commit()
+    return _xbrl_map_out(s)
+
+
+@router.delete("/settings/xbrl-map")
+async def delete_xbrl_map(ctx: EsgCtx = Depends(ADMIN), db: AsyncSession = Depends(get_db)):
+    s = await db.get(M.EsgTenantSetting, ctx.setting.id)
+    before = _xbrl_map_out(s)
+    if before is None:
+        return {"ok": True}
+    s.settingsJson = {k: v for k, v in (s.settingsJson or {}).items() if k != "xbrlMap"}
+    await audit(db, ctx.partition, ctx.user, "XBRL_MAP_CLEAR", "EsgTenantSetting", s.id, {}, before=before)
+    await db.commit()
+    return {"ok": True}
 
 
 class SiteIn(BaseModel):
@@ -109,7 +164,13 @@ async def put_flag(code: str, body: FlagIn, ctx: EsgCtx = Depends(ADMIN), db: As
     before = await set_flag(db, ctx.partition, code, body.enabled, ctx.user.id)
     await audit(db, ctx.partition, ctx.user, "FLAG_UPDATE", "EsgFeatureFlag", code, before={"enabled": bool(before)}, after={"enabled": body.enabled})
     await db.commit()
-    return {"code": code, "enabled": body.enabled}
+    out: dict = {"code": code, "enabled": body.enabled}
+    if code == "ff_anomaly" and body.enabled and not before:
+        # Values submitted while the checks were off were never scored; score them now, so the
+        # review queue and the close show their blocks at once instead of after the nightly run.
+        run = await jobs.emit("quality.rescore", {"partition": ctx.partition})
+        out["rescore"] = run.resultJson if run is not None else {"queued": True}
+    return out
 
 
 # ── parameters ──────────────────────────────────────────────────────────────

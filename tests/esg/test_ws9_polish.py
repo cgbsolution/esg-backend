@@ -16,6 +16,7 @@ from app.main import app
 
 ASSESSOR, PAGE_ASSESSOR = "assessor@northgate-assurance.demo", "assessor.page@northgate-assurance.demo"
 ADMIN, LEAD, PAGE_ADMIN = "esg.admin@ktw.demo", "sustainability.lead@ktw.demo", "esg.admin@page.demo"
+MAKER = "contributor.s01@ktw.demo"
 FY = "FY 2025-26"
 WRITE = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -144,8 +145,11 @@ async def test_filing_readiness_names_what_is_missing(api, monkeypatch, tmp_path
     await api.login(ADMIN)
     d = await ok(await api.get("/api/esg/brsr/filing-readiness", params={"fy": FY}))
     checks = {c["key"]: c for c in d["checks"]}
-    assert set(checks) == {"locked", "cin", "entry", "map"}
+    # the report's content first, then the XBRL package
+    assert set(checks) == {"narratives", "placeholders", "core", "evidence", "queries", "locked", "cin", "entry", "map"}
     assert d["ready"] is False and d["official"] is False
+    assert d["ready"] == all(c["ok"] for c in d["checks"]) and d["contentReady"] == all(
+        checks[k]["ok"] for k in ("narratives", "placeholders", "core", "evidence", "queries"))
     assert not checks["entry"]["ok"] and not checks["map"]["ok"]
     assert "demo" not in d["nextVersion"].lower()
 
@@ -163,7 +167,9 @@ async def test_filing_readiness_names_what_is_missing(api, monkeypatch, tmp_path
     assert r.status_code == 200 and entry in r.text and "Scope1Emissions" in r.text
     assert r.headers["X-Xbrl-Taxonomy-Version"] == f"Official taxonomy at {entry}"
 
-    await api.login(LEAD)  # admins only
+    await api.login(LEAD)  # the reporting lead sees it too: it is about the report as much as the export
+    assert (await api.get("/api/esg/brsr/filing-readiness", params={"fy": FY})).status_code == 200
+    await api.login(MAKER)
     assert (await api.get("/api/esg/brsr/filing-readiness", params={"fy": FY})).status_code == 403
 
 

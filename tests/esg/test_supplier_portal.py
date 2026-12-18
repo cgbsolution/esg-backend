@@ -80,7 +80,7 @@ async def campaign_for(api, partner: dict, email: str, *, locale="kn", due_in=20
                                                             "designation": "EHS Head", "locale": locale, **({"mobile": mobile} if mobile else {})})
     assert c.status_code == 200, c.text
     body = {"name": f"Test request {email}", "fy": "FY 2025-26", "dueDate": (today() + timedelta(days=due_in)).isoformat(),
-            "filter": {"partnerCodes": [partner["code"]]}, **extra}
+            "filter": {"partnerCodes": [partner["code"]]}, "templateVersion": 2, **extra}  # these flows answer version 2
     r = await api.post("/api/esg/suppliers/campaigns", json=body)
     assert r.status_code == 200, r.text
     cam = r.json()
@@ -476,14 +476,15 @@ async def test_versions_and_translations(api):
     assert (await api.post("/api/esg/suppliers/templates/BRSR_CORE_LITE_APPAREL", json={"definition": bad})).status_code == 422
     v3 = {**T.V2, "title": "BRSR Core value-chain questionnaire (apparel, 2027)"}
     r = await api.post("/api/esg/suppliers/templates/BRSR_CORE_LITE_APPAREL", json={"definition": v3, "note": "New title"})
-    assert r.status_code == 200 and r.json()["version"] == 3 and r.json()["status"] == "DRAFT"
-    assert (await api.post("/api/esg/suppliers/templates/BRSR_CORE_LITE_APPAREL/3/publish")).json()["status"] == "PUBLISHED"
-    assert (await api.post("/api/esg/suppliers/templates/BRSR_CORE_LITE_APPAREL/3/publish")).status_code == 409
-    tr = (await api.get("/api/esg/suppliers/translations", params={"version": 3, "locale": "kn"})).json()
+    ver = r.json()["version"]  # after the built-in versions (3 asks about all nine BRSR Core attributes)
+    assert r.status_code == 200 and ver == T.LATEST + 1 and r.json()["status"] == "DRAFT"
+    assert (await api.post(f"/api/esg/suppliers/templates/BRSR_CORE_LITE_APPAREL/{ver}/publish")).json()["status"] == "PUBLISHED"
+    assert (await api.post(f"/api/esg/suppliers/templates/BRSR_CORE_LITE_APPAREL/{ver}/publish")).status_code == 409
+    tr = (await api.get("/api/esg/suppliers/translations", params={"version": ver, "locale": "kn"})).json()
     assert tr["summary"].get("STALE") == 1 and tr["summary"]["MACHINE_DRAFT"] == len(tr["items"]) - 1, "only the changed title needs a new draft"
-    r = await api.post("/api/esg/suppliers/translations/draft", json={"version": 3, "locales": ["kn"]})
+    r = await api.post("/api/esg/suppliers/translations/draft", json={"version": ver, "locales": ["kn"]})
     assert r.status_code == 200 and r.json()["kn"]["leftInEnglish"] == 1, "the offline stand-in only knows the built-in text"
-    r = await api.put("/api/esg/suppliers/translations", json={"version": 3, "key": "title", "locale": "kn",
+    r = await api.put("/api/esg/suppliers/translations", json={"version": ver, "key": "title", "locale": "kn",
                                                               "text": "BRSR Core ಮೌಲ್ಯ ಸರಪಳಿ ಪ್ರಶ್ನಾವಳಿ (ಉಡುಪು, 2027)"})
     assert r.status_code == 200 and r.json()["status"] == "REVIEWED"
     db = await fresh(api)

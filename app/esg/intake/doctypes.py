@@ -184,6 +184,25 @@ DOC_TYPES: dict[str, DocType] = {d.code: d for d in [
      note="Certificates are not electricity used, so this statement is kept as evidence for market-based Scope 2 and fills no entry."),
 ]}
 
+# How a field read from a document is named on screen, whatever the document. A name that
+# means different things on different documents gets a neutral label here.
+_NEUTRAL_LABELS = {
+    "consumerNo": "Consumer number", "billingPeriod": "Billing period", "periodStart": "Period from", "periodEnd": "Period to",
+    "unitsKwh": "Units (kWh)", "demandKva": "Recorded demand (kVA)", "amountInr": "Total amount (₹)", "quantityKg": "Quantity (kg)",
+    "quantityL": "Quantity (litres)", "quantityKl": "Quantity (kL)", "quantityMwh": "Quantity (MWh)", "volumeKl": "Water (kL)",
+    "metricValue": "Value for this month",
+}
+FIELD_LABELS: dict[str, str] = dict(_NEUTRAL_LABELS)
+for _d in DOC_TYPES.values():
+    for _f in _d.fields:
+        FIELD_LABELS.setdefault(_f.name, _f.label)
+
+
+def field_label(name: str) -> str:
+    """Never the field's internal name: an unknown one is spelt out ("sanctionedDemandKva" -> "Sanctioned demand kva")."""
+    return FIELD_LABELS.get(name) or re.sub(r"(?<=[a-z0-9])([A-Z])", r" \1", name).capitalize()
+
+
 # Most specific first: a DG logbook mentions diesel; a manifest may mention an invoice.
 CLASSIFY_ORDER = ["REC_STATEMENT", "FUEL_CARD", "WASTE_MANIFEST", "REFRIGERANT_INVOICE", "DG_LOGBOOK", "DIESEL_INVOICE",
                   "LPG_INVOICE", "PNG_INVOICE", "WATER_TANKER_INVOICE", "WATER_BILL", "OPEN_ACCESS_INVOICE", "ELECTRICITY_BILL"]

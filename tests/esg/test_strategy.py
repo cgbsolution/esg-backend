@@ -128,19 +128,19 @@ def test_survey_invalid_token_404(c):
 
 
 def test_survey_public_get_and_validation(c):
-    r = c.get("/api/esg/portal/survey/demo-survey-external")  # no Authorization header
+    r = c.get("/api/esg/portal/survey/ktw-survey-external")  # no Authorization header
     assert r.status_code == 200, r.text
     s = r.json()
     assert s["audience"] == "EXTERNAL" and len(s["topics"]) >= 10
     codes = [t["code"] for t in s["topics"]]
     # wrong group for the audience
-    bad = c.post("/api/esg/portal/survey/demo-survey-external", json={"stakeholderGroup": "Employees", "ratings": {k: 3 for k in codes}})
+    bad = c.post("/api/esg/portal/survey/ktw-survey-external", json={"stakeholderGroup": "Employees", "ratings": {k: 3 for k in codes}})
     assert bad.status_code == 422
     # missing ratings
-    part = c.post("/api/esg/portal/survey/demo-survey-external", json={"stakeholderGroup": "Investors", "ratings": {codes[0]: 3}})
+    part = c.post("/api/esg/portal/survey/ktw-survey-external", json={"stakeholderGroup": "Investors", "ratings": {codes[0]: 3}})
     assert part.status_code == 422
     # out-of-range rating
-    rng = c.post("/api/esg/portal/survey/demo-survey-external", json={"stakeholderGroup": "Investors", "ratings": {**{k: 3 for k in codes}, codes[0]: 9}})
+    rng = c.post("/api/esg/portal/survey/ktw-survey-external", json={"stakeholderGroup": "Investors", "ratings": {**{k: 3 for k in codes}, codes[0]: 9}})
     assert rng.status_code == 422
 
 

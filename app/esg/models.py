@@ -74,6 +74,7 @@ class EsgTenantSetting(TenantScoped, Base, IdMixin, TimestampMixin):
     defaultLocale: Mapped[str] = mapped_column(String, nullable=False, default="en")
     reportingCurrency: Mapped[str] = mapped_column(String, nullable=False, default="INR")
     xbrlTaxonomyVersion: Mapped[str | None] = mapped_column(String)
+    xbrlLastExportAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # when the BRSR was last exported as XBRL
     settingsJson: Mapped[dict | None] = mapped_column(JSON)
     shortName: Mapped[str | None] = mapped_column(String)
     logoUrl: Mapped[str | None] = mapped_column(String)
@@ -81,6 +82,11 @@ class EsgTenantSetting(TenantScoped, Base, IdMixin, TimestampMixin):
     displayJson: Mapped[dict | None] = mapped_column(JSON)  # overrides of formatting.DISPLAY_DEFAULTS
     xbrlEntryPoint: Mapped[str | None] = mapped_column(String)
     gwpSet: Mapped[str] = mapped_column(String, nullable=False, default="AR5", server_default="AR5")  # AR5|AR6, for factors given per gas
+    # A fictional company used for demonstrations. Only such a company can use demo mode
+    # (instant persona switching, app/esg/demo.py), and only on a server started with DEMO_MODE=true.
+    isDemo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    # Off: an external assessor may open evidence files in the browser (logged) but not download them.
+    assessorDownloads: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
 
 class EsgSiteProfile(TenantScoped, Base, IdMixin, TimestampMixin):
@@ -100,6 +106,10 @@ class EsgSiteProfile(TenantScoped, Base, IdMixin, TimestampMixin):
     usesFurnaceOil: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     headcount: Mapped[int | None] = mapped_column(Integer)
     isActive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Where the site's discharged water goes and how it is treated (BRSR Core, water footprint):
+    # SURFACE | GROUND | SEA | THIRD_PARTY | OTHER, and NONE | PRIMARY | SECONDARY | TERTIARY.
+    dischargeTo: Mapped[str | None] = mapped_column(String)
+    dischargeTreatment: Mapped[str | None] = mapped_column(String)
 
 
 class EsgUserSite(Base, IdMixin):
@@ -278,6 +288,7 @@ class EmissionFactorSet(TenantScoped, Base, IdMixin, TimestampMixin):
     publishedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     supersedesId: Mapped[str | None] = mapped_column(String)
     notes: Mapped[str | None] = mapped_column(Text)
+    approvalReason: Mapped[str | None] = mapped_column(Text)  # why the set was published (required when it changes a locked month)
 
 
 class EmissionFactor(Base, IdMixin):
@@ -641,7 +652,7 @@ class EsgSiteChemical(TenantScoped, Base, IdMixin, TimestampMixin):
     casNumber: Mapped[str | None] = mapped_column(String, index=True)
     usage: Mapped[str] = mapped_column(String, nullable=False)  # DYEING|PRINTING|FINISHING|CLEANING|ETP|MAINTENANCE
     quantityKg: Mapped[float] = mapped_column(Float, nullable=False, default=0)
-    conformance: Mapped[str] = mapped_column(String, nullable=False, default="UNSCREENED")  # CONFORMANT|NOT_FOUND|NON_CONFORMANT|UNSCREENED
+    conformance: Mapped[str] = mapped_column(String, nullable=False, default="UNSCREENED")  # CONFORMANT|NOT_FOUND|NON_CONFORMANT|NEEDS_TEST|UNSCREENED
     matchedSubstanceId: Mapped[str | None] = mapped_column(String)
     capaRef: Mapped[str | None] = mapped_column(String)
     screenedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -649,9 +660,18 @@ class EsgSiteChemical(TenantScoped, Base, IdMixin, TimestampMixin):
     zdhcLevel: Mapped[str | None] = mapped_column(String)
     zdhcProductId: Mapped[str | None] = mapped_column(String)
     screenNote: Mapped[str | None] = mapped_column(Text)
+    # Lab result for the restricted substance in this product, judged against its group's limit (migration 0110)
+    testedConcentration: Mapped[float | None] = mapped_column(Float)
+    testedUnit: Mapped[str | None] = mapped_column(String)  # mg/kg unless the limit is per area
+    testReportRef: Mapped[str | None] = mapped_column(String)
+    testedOn: Mapped[date | None] = mapped_column(Date)
+    matchedCas: Mapped[str | None] = mapped_column(String)  # the line's CAS number that fell in a group
 
 
 class EsgWastewaterTest(TenantScoped, Base, IdMixin):
+    """One parameter of a site's wastewater test. Pass or fail is worked out from the limits
+    (``app.esg.apparel.site_checks``); ``passed`` keeps the last result for counting."""
+
     __tablename__ = "EsgWastewaterTest"
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     plantId: Mapped[str] = mapped_column(String, nullable=False, index=True)
@@ -660,8 +680,14 @@ class EsgWastewaterTest(TenantScoped, Base, IdMixin):
     parameter: Mapped[str] = mapped_column(String, nullable=False)
     value: Mapped[float] = mapped_column(Float, nullable=False)
     unit: Mapped[str] = mapped_column(String, nullable=False)
-    limitValue: Mapped[float] = mapped_column(Float, nullable=False)
+    limitValue: Mapped[float] = mapped_column(Float, nullable=False)  # the upper limit (the lower one when only that is set)
     passed: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # Two-sided limits (pH has a floor), who recorded the result and from which report (migration 0110)
+    limitMin: Mapped[float | None] = mapped_column(Float)
+    limitMax: Mapped[float | None] = mapped_column(Float)
+    recordedAt: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recordedById: Mapped[str | None] = mapped_column(String)
+    reportRef: Mapped[str | None] = mapped_column(String)
 
 
 class EsgInputCertificate(TenantScoped, Base, IdMixin):
@@ -677,16 +703,18 @@ class EsgInputCertificate(TenantScoped, Base, IdMixin):
 
 
 class EsgIssueCapa(TenantScoped, Base, IdMixin, TimestampMixin):
-    """Corrective action raised from an ESG issue (chemistry non-conformance,
-    supplier contradiction). Kept inside ESG so the demo partition never writes
-    into the platform CAPA register's numbering."""
+    """Corrective action raised from an ESG issue (chemistry non-conformance, wastewater
+    exceedance, supplier contradiction). Kept inside ESG so the demo partition never writes
+    into the platform CAPA register's numbering. A chemistry or wastewater source has one
+    CAPA at most (unique index uq_EsgIssueCapa_source, migration 0110)."""
 
     __tablename__ = "EsgIssueCapa"
     # Each company numbers its own CAPAs from ESG-CAPA-0001, so the number is unique per company.
     __table_args__ = (UniqueConstraint("partition", "refNo", name="uq_EsgIssueCapa_partition_refNo"),)
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     refNo: Mapped[str] = mapped_column(String, nullable=False)
-    sourceKind: Mapped[str] = mapped_column(String, nullable=False)  # CHEMISTRY|SUPPLIER|DQ
+    # CHEMISTRY (sourceId: EsgSiteChemical) | WASTEWATER (sourceId: EsgWastewaterTest, one parameter) | SUPPLIER | DQ
+    sourceKind: Mapped[str] = mapped_column(String, nullable=False)
     sourceId: Mapped[str] = mapped_column(String, nullable=False)
     plantId: Mapped[str | None] = mapped_column(String)
     title: Mapped[str] = mapped_column(String, nullable=False)
@@ -751,6 +779,7 @@ class AssessorEngagement(TenantScoped, Base, IdMixin, TimestampMixin):
     partition: Mapped[str] = mapped_column(String, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
     firmName: Mapped[str] = mapped_column(String, nullable=False)
+    # REASONABLE | LIMITED (assurance) or ASSESSMENT: BRSR Core may be assessed or assured
     assuranceLevel: Mapped[str] = mapped_column(String, nullable=False, default="REASONABLE")
     fy: Mapped[str] = mapped_column(String, nullable=False)
     assessorUserIds: Mapped[list] = mapped_column(JSON, nullable=False)

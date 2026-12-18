@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import calc
 from . import models as M
+from .formatting import count
 from .models_platform import EsgRunManifest
 
 
@@ -46,7 +47,8 @@ async def unpack(db: AsyncSession, partition: str, payload: bytes) -> calc.Input
                                  .where(R.partition == partition, R.id.in_(ids[i:i + 5000])))).all()
         recs += [calc.Rec(r[0], r[1], r[2], r[3], float(r[4])) for r in rows]
     if len(recs) != len(ids):
-        raise LookupError(f"{len(ids) - len(recs)} record(s) used by this run are no longer in the ledger.")
+        gone = len(ids) - len(recs)
+        raise LookupError(f"{count(gone, 'record')} used by this run {'is' if gone == 1 else 'are'} no longer in the ledger.")
     sets = []
     for s in b["sets"]:
         row = await db.get(M.EmissionFactorSet, s["id"])

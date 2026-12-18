@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.deps import get_current_user, get_db
 from app.core.security import create_access_token, hash_password, verify_password
+from app.esg.demo import demo_mode_on
 from app.esg.models import EsgTenantSetting
 from app.esg.tenancy import tenant_user_ids
 from app.models.user import Role, User
@@ -84,17 +85,27 @@ _DEMO = {
 }
 
 
+_ORDER = {r: i for i, r in enumerate(("ESG_ADMIN", "ESG_SUSTAINABILITY_LEAD", "ESG_EXECUTIVE", "ESG_FUNCTION_OWNER", "ESG_PROCUREMENT_OWNER",
+                                          "ESG_ASSESSOR", "ESG_PLANT_CONTRIBUTOR", "ESG_PLANT_CHECKER"))}
+
+
 @router.get("/demo-accounts")
-async def demo_accounts(db: AsyncSession = Depends(get_db)):
-    if not get_settings().show_demo_accounts:
+async def demo_accounts(all: bool = False, db: AsyncSession = Depends(get_db)):
+    """Sign-ins of demonstration companies, for the sign-in page of a local copy or a demo deployment.
+    One per role by default; ``all=1`` lists every person. Never a password."""
+    if not (get_settings().show_demo_accounts or demo_mode_on()):
         return []
     roles = {r.code: r.name for r in (await db.execute(select(Role))).scalars()}
     out = []
     for s in (await db.execute(select(EsgTenantSetting).order_by(EsgTenantSetting.createdAt))).scalars():
-        if not (s.settingsJson or {}).get("demo"):
+        if not (s.isDemo or (s.settingsJson or {}).get("demo")):
             continue
         ids = await tenant_user_ids(db, s.partition)
         users = (await db.execute(select(User).where(User.id.in_(ids), User.isActive).order_by(User.email))).scalars().all()
+        if all:
+            out += [{"email": u.email, "name": u.name, "role": roles.get(u.role, u.role), "does": u.designation or "", "company": s.companyName}
+                    for u in sorted(users, key=lambda u: (_ORDER.get(u.role, 99), u.email))]
+            continue
         for role, does in _DEMO.items():
             of_role = [u for u in users if u.role == role]
             if of_role:

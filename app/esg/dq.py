@@ -58,13 +58,20 @@ RULES = {
     "DQ.SAFEOPS360_UNAVAILABLE": (SEV_BLOCKER, "SafeOps360 unavailable",
                                   "SafeOps360 could not be reached for {month} (last tried {at}): the safety figures are not confirmed. "
                                   "Sync again before closing the month — the last figures received are not used as if they were current."),
+    "DQ.EVIDENCE_MISSING": (SEV_BLOCKER, "Bill missing",
+                            "{metric} at {site}, {month} has no bill or source document attached. A value that needs a bill cannot be locked without one."),
+    "DQ.WASTE_BALANCE": (SEV_WARN, "Cross-metric: waste balance",
+                         "{site}, {month}: {gap} t of {generated} t of waste generated is neither recovered nor disposed ({pct}%)."),
     "DQ.AI_LOW_CONFIDENCE": (SEV_WARN, "Low-confidence AI extraction", "{metric} at {site}, {month}: AI-extracted field '{field}' has confidence {conf} and was not corrected by a person."),
 }
 
 
 # Checks on a single entry. With anomaly checks on, each entry is scored in the
 # review queue instead (app.esg.quality), so these stop raising issues here and
-# their open issues close as MOVED: one place for a reviewer to look.
+# their open issues close as MOVED: one place for a reviewer to look. That holds only
+# for values the queue sees: one still waiting for review, or one it has flagged. A
+# value approved before the checks were switched on is never scored there, so its
+# issue stays here rather than closing unseen.
 ENTRY_RULES = {"DQ.UNIT_SCALE", "DQ.VARIANCE", "DQ.DUPLICATE_EVIDENCE", "DQ.NEGATIVE", "DQ.AI_LOW_CONFIDENCE"}
 MOVED = "MOVED"
 
@@ -78,13 +85,49 @@ def _shift(d: date, months: int) -> date:
     return date(y, m + 1, 1)
 
 
+def evidence_metrics() -> list[str]:
+    """Metrics whose every value needs a bill or source document."""
+    return [c for c, m in METRIC_BY_CODE.items() if m.get("evidenceRequired")]
+
+
+async def missing_evidence(db: AsyncSession, partition: str, months: list[date]) -> list[EsgActivityRecord]:
+    """Current values (waiting for review or approved) of metrics that need a bill, with no file attached."""
+    if not months:
+        return []
+    linked = select(EsgEvidenceLink.recordId).join(EsgEvidence, EsgEvidence.id == EsgEvidenceLink.evidenceId).where(
+        EsgEvidence.partition == partition, EsgEvidence.deletedAt.is_(None))
+    return list((await db.execute(select(EsgActivityRecord).where(
+        EsgActivityRecord.partition == partition, EsgActivityRecord.isCurrent.is_(True),
+        EsgActivityRecord.status.in_([REC_SUBMITTED, REC_APPROVED]), EsgActivityRecord.periodMonth.in_(months),
+        EsgActivityRecord.metricCode.in_(evidence_metrics()), EsgActivityRecord.id.not_in(linked),
+    ))).scalars().all())
+
+
+# Waste generated vs what happened to it. Small differences are stock carried to the next month.
+WASTE_GENERATED = ("WASTE_FABRIC_T", "WASTE_PACKAGING_T", "WASTE_ETP_SLUDGE_T", "WASTE_EWASTE_T", "WASTE_HAZARDOUS_T")
+WASTE_RECOVERED = ("WASTE_RECYCLED_T", "WASTE_COPROCESSED_T")
+WASTE_DISPOSED = ("WASTE_LANDFILL_T", "WASTE_INCINERATED_T")
+WASTE_TOLERANCE = 0.05
+
+
+def waste_codes() -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Generated, recovered and disposed metric codes, including any added to the catalogue later."""
+    from .catalog import WASTE_ROLES
+
+    gen = tuple(c for c, (role, _k) in WASTE_ROLES.items() if role == "GENERATED") or WASTE_GENERATED
+    rec = tuple(c for c, (role, _k) in WASTE_ROLES.items() if role == "RECOVERED") or WASTE_RECOVERED
+    dis = tuple(c for c, (role, _k) in WASTE_ROLES.items() if role == "DISPOSED") or WASTE_DISPOSED
+    return gen, rec, dis
+
+
 async def run_dq(db: AsyncSession, partition: str, months: list[date], site_names: dict[str, str]) -> dict:
     months = sorted(set(months))
     found: dict[str, dict] = {}
     moved = ENTRY_RULES if (await load_flags(db, partition)).get("ff_anomaly") else set()
+    queued: set[str] = set()  # values the review queue sees: filled once the records are loaded
 
     def add(rule: str, *, plant_id=None, period=None, metric_code=None, records=None, qual="", detail=None, **fmt):
-        if rule in moved:
+        if rule in moved and (not records or queued & set(records)):
             return
         plant, month = plant_id, period
         sev, _title, tpl = RULES[rule]
@@ -98,6 +141,12 @@ async def run_dq(db: AsyncSession, partition: str, months: list[date], site_name
         EsgActivityRecord.status.in_([REC_SUBMITTED, REC_APPROVED]),
         EsgActivityRecord.periodMonth >= lo, EsgActivityRecord.periodMonth <= max(months),
     ))).scalars().all()
+    if moved:
+        from .models_quality import EsgEntryAnomaly
+
+        queued |= {r.id for r in recs if r.status == REC_SUBMITTED}
+        queued |= set((await db.execute(select(EsgEntryAnomaly.recordId).where(
+            EsgEntryAnomaly.partition == partition, EsgEntryAnomaly.periodMonth >= lo))).scalars())
     by: dict[tuple[str, str], dict[date, EsgActivityRecord]] = defaultdict(dict)
     by_sm: dict[tuple[str, date], dict[str, EsgActivityRecord]] = defaultdict(dict)
     for r in recs:
@@ -186,9 +235,22 @@ async def run_dq(db: AsyncSession, partition: str, months: list[date], site_name
             add("DQ.WATER_BALANCE", plant_id=plant, period=m, metric_code="WATER_DISCHARGE_KL",
                 records=[dis.id] + [b[x].id for x in ("WATER_BOREWELL_KL", "WATER_MUNICIPAL_KL", "WATER_TANKER_KL", "WATER_RAINWATER_KL") if x in b],
                 discharge=num(dis.normalisedValue, 0), available=num(wd + rec, 0), **fmt)
+        gen_c, rec_c, dis_c = waste_codes()
+        generated = sum(b[x].normalisedValue for x in gen_c if x in b)
+        handled = sum(b[x].normalisedValue for x in rec_c + dis_c if x in b)
+        if generated > 0 and generated - handled > generated * WASTE_TOLERANCE:
+            gap = generated - handled
+            add("DQ.WASTE_BALANCE", plant_id=plant, period=m, metric_code=None,
+                records=[b[x].id for x in gen_c + rec_c + dis_c if x in b],
+                gap=num(gap, 1), generated=num(generated, 1), pct=f"{gap * 100 / generated:.0f}", **fmt)
         prof = profiles.get(plant)
         if m in closing and prof and prof.siteType == "MANUFACTURING" and "MANHOURS_H" not in b and any(k.startswith("ELEC_") for k in b):
             add("DQ.DENOMINATOR_MISSING", plant_id=plant, period=m, metric_code="MANHOURS_H", **fmt)
+
+    # a value that needs a bill, without one, cannot be locked
+    for r in await missing_evidence(db, partition, sorted(closing)):
+        add("DQ.EVIDENCE_MISSING", plant_id=r.plantId, period=r.periodMonth, metric_code=r.metricCode, records=[r.id],
+            **{"metric": mname(r.metricCode), "site": site(r.plantId), "month": _m(r.periodMonth)})
 
     # duplicate evidence (hash) — only among evidence linked to records in scope
     ev = (await db.execute(select(EsgEvidence).where(EsgEvidence.partition == partition, EsgEvidence.deletedAt.is_(None)))).scalars().all()
@@ -275,7 +337,7 @@ async def run_dq(db: AsyncSession, partition: str, months: list[date], site_name
     for fp, cur in existing.items():
         if fp in found or cur.status != DQ_OPEN:
             continue
-        if cur.ruleCode in moved:
+        if cur.ruleCode in moved and (not cur.recordIds or queued & set(cur.recordIds)):
             cur.status, cur.resolutionType, cur.resolvedAt = DQ_RESOLVED, MOVED, now
             cur.resolution = "Now checked on each entry in the review queue."
             cleared += 1

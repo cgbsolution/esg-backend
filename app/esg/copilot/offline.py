@@ -46,7 +46,7 @@ async def _why_scope2(q: str, call) -> str:
     if prev and prev.get("value") is not None:
         verb = "up" if (prev.get("change") or 0) > 0 else "down"
         lines[0] = lines[0][:-1] + (f", {verb} {n(abs(prev['change']))} {cur['unit']}{c(prev.get('changeCite'))} "
-                                    f"({n(abs(prev.get('changePct') or 0), 1)} %{c(prev.get('changePctCite'))}) from "
+                                    f"({n(abs(prev.get('changePct') or 0), 1)}%{c(prev.get('changePctCite'))}) from "
                                     f"{n(prev['value'])} {cur['unit']}{c(prev['cite'])} the month before.")
     d = await call("get_decomposition", {"kpi": kpi, "period": period, "site": site})
     if not d.get("error"):
@@ -58,7 +58,7 @@ async def _why_scope2(q: str, call) -> str:
         e, s, f = dr["electricity"], dr["share"], dr["factor"]
         lines.append(
             f"Electricity used went from {n(e['before'], 1)} kWh{c(e['beforeCite'])} to {n(e['after'], 1)} kWh{c(e['afterCite'])}; "
-            f"the share counted in Scope 2 from {n(s['before'], 2)} %{c(s['beforeCite'])} to {n(s['after'], 2)} %{c(s['afterCite'])}; "
+            f"the share counted in Scope 2 from {n(s['before'], 2)}%{c(s['beforeCite'])} to {n(s['after'], 2)}%{c(s['afterCite'])}; "
             f"the grid factor from {n(f['before'], 4)}{c(f['beforeCite'])} to {n(f['after'], 4)} kgCO2e/kWh{c(f['afterCite'])}.")
         other = [k for k, _ in parts[1:]]
         lines.append("The other effects: " + "; ".join(f"{dr[k]['label'].lower()} {n(ef[k]['value'])} tCO2e{c(ef[k]['cite'])}" for k in other) + ".")
@@ -96,7 +96,7 @@ async def _blocking_close(q: str, call) -> str:
         return "Name a month, for example: What is blocking the April close?"
     if cl["periodStatus"] in ("LOCKED", "RESTATED"):
         return f"{cl['month']} is already locked; nothing is blocking it."
-    lines = [f"{cl['month']} has {cl['openBlockers']}{c(cl['blockersCite'])} open blockers, and {n(cl['completenessPct'], 0)} %"
+    lines = [f"{cl['month']} has {cl['openBlockers']}{c(cl['blockersCite'])} open blockers, and {n(cl['completenessPct'], 0)}%"
              f"{c(cl['completenessCite'])} of its entries are approved."]
     if cl["sites"]:
         lines.append("Sites still holding it up:\n" + "\n".join(
@@ -129,12 +129,12 @@ async def _p6_energy(q: str, call) -> str:
     prev = e.get("previous")
     if prev and prev.get("value") is not None:
         t[-1] = t[-1][:-1] + (f", against {n(prev['value'], 1)} GJ{c(prev['cite'])} the year before "
-                              f"({'+' if prev['change'] > 0 else '−'}{n(abs(prev['changePct']), 1)} %{c(prev.get('changePctCite'))}).")
+                              f"({'+' if prev['change'] > 0 else '−'}{n(abs(prev['changePct']), 1)}%{c(prev.get('changePctCite'))}).")
     if "ENERGY_RENEWABLE_GJ" in got:
         r = got["ENERGY_RENEWABLE_GJ"]["current"]
         pct = got.get("ENERGY_RENEWABLE_PCT", {}).get("current")
         t.append(f"Renewable sources — rooftop solar and power bought under PPAs — supplied {n(r['value'], 1)} GJ{c(r['cite'])}"
-                 + (f", {n(pct['value'], 1)} %{c(pct['cite'])} of the total." if pct else "."))
+                 + (f", {n(pct['value'], 1)}%{c(pct['cite'])} of the total." if pct else "."))
     if "ENERGY_INTENSITY_REV" in got:
         i = got["ENERGY_INTENSITY_REV"]["current"]
         t.append(f"Energy intensity was {n(i['value'], 2)} GJ per ₹ crore of turnover{c(i['cite'])}.")
@@ -166,7 +166,7 @@ async def _lookup(q: str, call) -> str:
         if out.get("error"):
             return out["error"]
         return "\n".join(f"- {x['code']} {x['name']}: {x['rag'].replace('_', ' ').lower()}"
-                         + (f", {n(x['progressPct'], 1)} %{c(x['progressCite'])} of the way" if x.get("progressCite") else "")
+                         + (f", {n(x['progressPct'], 1)}%{c(x['progressCite'])} of the way" if x.get("progressCite") else "")
                          for x in out["missions"])
     return ("Offline, I can answer questions like the suggested ones: a figure for a site and month, why Scope 2 moved, what "
             "blocks a month's close, which suppliers are on spend-based factors, mission progress, or a draft energy narrative.")

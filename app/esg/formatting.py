@@ -79,6 +79,16 @@ def inr_compact(v: float | None) -> str:
     return f"₹{num(v, 0)}"
 
 
+def noun(n: int, one: str, many: str | None = None) -> str:
+    """The word for n of a thing: "site-month" for 1, "site-months" otherwise."""
+    return one if n == 1 else (many or one + "s")
+
+
+def count(n: int, one: str, many: str | None = None) -> str:
+    """"1 site-month", "3 site-months": a count with its word, never "site-month(s)"."""
+    return f"{n} {noun(n, one, many)}"
+
+
 def pct_change(v: float | None, dp: int = 1) -> str:
     return "–" if v is None else f"{'+' if v > 0 else ''}{num(v, dp, trim=False)}%"
 

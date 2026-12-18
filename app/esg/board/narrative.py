@@ -49,10 +49,10 @@ def template(f: dict) -> str:
     h = f.get("headline")
     if h:
         s, si = _sign(h["changePct"]), _sign(h["intensityChangePct"])
-        first = f"{h['kpi']} {VERB[s]}" + (f" {num(abs(h['changePct']), 1)} %" if s else "") + f" to {num(h['after'], 1)} {h['unit']} in {f['fy']}"
+        first = f"{h['kpi']} {VERB[s]}" + (f" {num(abs(h['changePct']), 1)}%" if s else "") + f" to {num(h['after'], 1)} {h['unit']} in {f['fy']}"
         if h.get("intensityChangePct") is not None:
             joiner = "while" if s and si and s != si else "and"
-            first += f", {joiner} intensity {h['intensityLabel']} {VERB[si]}" + (f" {num(abs(h['intensityChangePct']), 1)} %" if si else "")
+            first += f", {joiner} intensity {h['intensityLabel']} {VERB[si]}" + (f" {num(abs(h['intensityChangePct']), 1)}%" if si else "")
         out.append(first + ".")
         e, u = h["effects"], h["unit"]
         parts = []
@@ -74,7 +74,7 @@ def template(f: dict) -> str:
         out.append(line + (f"; {m['NOT_TRACKED']} not yet tracked." if m["NOT_TRACKED"] else "."))
     c = f.get("close")
     if c:
-        out.append(f"The {c['label']} close is {num(c['completenessPct'], 0)} % approved with {c['openBlockers']} "
+        out.append(f"The {c['label']} close is {num(c['completenessPct'], 0)}% approved with {c['openBlockers']} "
                    f"{_plural(c['openBlockers'], 'blocker', 'blockers')} open.")
     elif "close" in f:
         out.append("Every month with data is locked.")

@@ -585,15 +585,15 @@ def assessment_out(a: EsgHiggAssessment, names: dict | None = None, partner_name
 SAMPLE_FACILITIES = [
     # Generated, fictional facilities: not real Higg IDs or companies. Scope 1 and 2 are worked out from the
     # energy columns for this sample only (IPCC 2006 default fuel factors; one grid factor, location-based).
-    ("HG-DEMO-10001", "Demo Knit Fabrics Unit 1", "India", 2025, "vFEM Verified", (2_850_000, 420_000, 0, 9_800, 0, 1_150, 0, 14_200, 0),
+    ("HGF-482301", "Bhavani Knit Fabrics Unit 1", "India", 2025, "vFEM Verified", (2_850_000, 420_000, 0, 9_800, 0, 1_150, 0, 14_200, 0),
      (61_000, 18_500, 0, 4_200, 0), 52_400, "Onsite ETP", (38.5, 412.0), "Level 2", (825.8, 2_040.6)),
-    ("HG-DEMO-10002", "Demo Yarn Spinners", "India", 2025, "Self-Assessed", (4_120_000, 0, 610_000, 2_400, 0, 380, 0, 0, 0),
+    ("HGF-482302", "Noyyal Yarn Spinners", "India", 2025, "Self-Assessed", (4_120_000, 0, 610_000, 2_400, 0, 380, 0, 0, 0),
      (22_000, 9_400, 0, 1_100, 0), 4_100, "CETP", (6.2, 188.0), "Level 1", (201.8, 3_386.7)),
-    ("HG-DEMO-10003", "Demo Elastic Tapes", "India", 2025, "vFEM", (1_480_000, 260_000, 0, 1_900, 0, 640, 0, 0, 0),
+    ("HGF-482303", "Amaravathi Elastic Tapes", "India", 2025, "vFEM", (1_480_000, 260_000, 0, 1_900, 0, 640, 0, 0, 0),
      (8_600, 3_100, 0, 900, 0), 9_800, "Onsite ETP", (4.1, 96.5), "Level 2", (181.2, 1_059.7)),
-    ("HG-DEMO-10004", "Demo Dye House", "India", 2025, "Self-Assessed", (3_640_000, 0, 0, 6_200, 0, 2_050, 21_500, 31_000, 0),
+    ("HGF-482304", "Palar Dye House", "India", 2025, "Self-Assessed", (3_640_000, 0, 0, 6_200, 0, 2_050, 21_500, 31_000, 0),
      (74_000, 41_000, 0, 6_300, 2_400), 98_700, "Onsite ETP with ZLD", (92.0, 640.0), "Level 1", (2_681.6, 2_606.2)),
-    ("HG-DEMO-10005", "Demo Packaging Works", "India", 2025, "Verified", (980_000, 120_000, 0, 1_100, 0, 410, 0, 0, 0),
+    ("HGF-482305", "Vaigai Packaging Works", "India", 2025, "Verified", (980_000, 120_000, 0, 1_100, 0, 410, 0, 0, 0),
      (5_200, 0, 0, 600, 1_900), 2_300, "Municipal sewer", (2.6, 214.0), "Level 1", (107.4, 701.7)),
 ]
 

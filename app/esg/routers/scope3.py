@@ -30,7 +30,7 @@ from ..access import EsgCtx, audit, require_esg
 from ..calc import S3_ENGINES, diff_totals, pending_changes, run_calculation
 from ..common import site_map, user_names
 from ..flags import need_flag
-from ..formatting import num
+from ..formatting import noun, num
 from ..frameworks import runs_for_fys
 from ..scope3 import gwp as G
 from ..scope3.catalog import ACTIVITIES, CATEGORIES, EOL_ROUTES, METHOD_KEYS, METHOD_LABEL, METHOD_SHORT, UNITS
@@ -89,7 +89,7 @@ def _run_out(r: M.EsgCalculationRun | None) -> dict | None:
     if r is None:
         return None
     return {"id": r.id, "kind": r.kind, "title": r.title, "engineVersion": r.engineVersion, "createdAt": r.createdAt.isoformat(),
-            "inputsHash": r.inputsHash, "outputsHash": r.outputsHash}
+            "inputsHash": r.inputsHash, "outputsHash": r.outputsHash, "byLine": r.engineVersion in S3_ENGINES}
 
 
 async def _results(db: AsyncSession, run: M.EsgCalculationRun, fy: str) -> dict[str, M.EsgCalcResult]:
@@ -505,7 +505,7 @@ async def import_batch(file: UploadFile = File(...), fy: str = Form(...), name: 
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e) or "The file could not be read") from e
     low = {c.strip().lower() for c in cols}
     if missing := [c for c in ("category", "quantity", "unit") if c not in low]:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Missing column(s): {', '.join(missing)}. Download the template for the layout.")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Missing {noun(len(missing), 'column')}: {', '.join(missing)}. Download the template for the layout.")
     if len(rows) > 50_000:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "At most 50,000 lines per file")
     ok, bad = await parse_lines(db, ctx.partition, fy, rows)

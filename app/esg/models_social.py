@@ -2,7 +2,9 @@
 
 ``EsgPolicy`` is the company's register of policies: which BRSR principles each
 covers, who owns it, when the board approved it and when it is next reviewed,
-the document itself. The Section B policy matrix of the BRSR is built from it.
+the document itself. The Section B policy matrix of the BRSR is built from it,
+with the answers kept beside it for each financial year: ``EsgPolicyPrinciple``
+(questions 5, 6 and 12, per principle) and ``EsgPolicyGovernance`` (7 to 9).
 
 ``EsgSafeOpsLink`` says how this company reaches its SafeOps360 instance (the
 URL, the SafeOps360 tenant, the key id and the name of the secret in the secret
@@ -57,6 +59,48 @@ class EsgPolicy(TenantScoped, Base, IdMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(String, nullable=False, default=POLICY_ACTIVE)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     createdById: Mapped[str | None] = mapped_column(String)
+
+
+# BRSR Section B, question 12: why no policy covers a principle (SEBI's reasons (a) to (e))
+NOT_COVERED_REASONS = {
+    "NOT_MATERIAL": "(a) The principle is not material to the business",
+    "NOT_READY": "(b) Not yet in a position to formulate and implement the policy",
+    "NO_RESOURCES": "(c) No financial, human or technical resources for the task",
+    "PLANNED_NEXT_FY": "(d) Planned for the next financial year",
+    "OTHER": "(e) Any other reason",
+}
+
+
+class EsgPolicyPrinciple(TenantScoped, Base, IdMixin, TimestampMixin):
+    """Section B answers kept per principle and financial year: the commitments, goals and targets
+    (question 5), performance against them (6) and, where no policy covers the principle, why (12)."""
+    __tablename__ = "EsgPolicyPrinciple"
+    __table_args__ = (UniqueConstraint("partition", "fy", "principle", name="uq_esg_policy_principle"),)
+    fy: Mapped[str] = mapped_column(String, nullable=False)  # FY 2025-26
+    principle: Mapped[str] = mapped_column(String, nullable=False)  # P1..P9
+    commitments: Mapped[str | None] = mapped_column(Text)
+    performance: Mapped[str | None] = mapped_column(Text)
+    notCoveredReasons: Mapped[list] = mapped_column(JSON, nullable=False, default=list)  # NOT_COVERED_REASONS
+    notCoveredOther: Mapped[str | None] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    updatedById: Mapped[str | None] = mapped_column(String)
+
+
+class EsgPolicyGovernance(TenantScoped, Base, IdMixin, TimestampMixin):
+    """Section B governance, leadership and oversight for one financial year: the director's statement
+    (question 7), the highest authority for the policies (8) and the board committee or director that
+    decides on sustainability (9)."""
+    __tablename__ = "EsgPolicyGovernance"
+    __table_args__ = (UniqueConstraint("partition", "fy", name="uq_esg_policy_governance"),)
+    fy: Mapped[str] = mapped_column(String, nullable=False)
+    directorStatement: Mapped[str | None] = mapped_column(Text)
+    authorityName: Mapped[str | None] = mapped_column(String)
+    authorityDesignation: Mapped[str | None] = mapped_column(String)
+    authorityDin: Mapped[str | None] = mapped_column(String)  # Director Identification Number, when a director
+    hasCommittee: Mapped[bool | None] = mapped_column(Boolean)
+    committeeDetails: Mapped[str | None] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    updatedById: Mapped[str | None] = mapped_column(String)
 
 
 class EsgSafeOpsLink(TenantScoped, Base, IdMixin, TimestampMixin):
@@ -145,8 +189,9 @@ class MockSafeOps360Signoff(TenantScoped, Base, IdMixin):
     figuresJson: Mapped[dict] = mapped_column(JSON, nullable=False)
 
 
+POLICY_ANSWER_TABLES = [EsgPolicyPrinciple, EsgPolicyGovernance]  # 0109_policy_matrix
 SOCIAL_TABLES = [EsgPolicy, EsgSafeOpsLink, EsgSafeOpsSync, EsgSafeOpsMonth,
-                 MockSafeOps360Instance, MockSafeOps360Incident, MockSafeOps360Hours, MockSafeOps360Signoff]
+                 MockSafeOps360Instance, MockSafeOps360Incident, MockSafeOps360Hours, MockSafeOps360Signoff, *POLICY_ANSWER_TABLES]
 # Columns added to existing tables
 RECORD_COLUMNS = ["sourceDetailJson"]
 RESTATEMENT_COLUMNS = ["origin", "sourceRef", "sourceDetailJson", "rawPayloadHash", "groupKey"]

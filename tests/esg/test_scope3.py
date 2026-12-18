@@ -12,10 +12,13 @@ from __future__ import annotations
 from sqlalchemy import select, update
 
 from app.esg import models as M
+from app.esg.calc import S3_ENGINES
+from app.esg.catalog import CEA_GRID
 from app.esg import models_scope3 as S
 from app.esg.flags import set_flag
 from app.esg.tenancy import tenant
 from app.models.user import User
+from seed import clock
 
 LEAD, ADMIN, PROC = "sustainability.lead@ktw.demo", "esg.admin@ktw.demo", "procurement.owner@ktw.demo"
 PAGE_LEAD = "sustainability.lead@page.demo"
@@ -143,14 +146,18 @@ async def test_factor_change_previews_and_waits_for_a_restatement(api):
 async def test_source_check_rows_are_never_used_until_checked_and_approved(api):
     await as_(api, ADMIN)
     rows = (await ok(await api.get(LIB, params={"status": "NEEDS_SOURCE_CHECK"})))["items"]
-    cea = [f for f in rows if f["code"] == "CEA_GRID_IN"]
-    assert len(cea) == 3 and all(f["co2ePerUnit"] is None and f["citation"].startswith("TODO") for f in cea)
-    assert {f["validFrom"] for f in cea} == {"2023-04-01", "2024-04-01", "2025-04-01"}
+    assert not any(f["code"] == "CEA_GRID_IN" for f in rows)
+    # the grid factor holds the CEA versions released by the seed's date, the same values the factor sets use
+    cea = sorted((f for f in (await ok(await api.get(LIB, params={"source": "CEA"})))["items"] if f["code"] == "CEA_GRID_IN"),
+                 key=lambda f: f["version"])
+    released = [x for x in CEA_GRID if x[3] <= clock.as_of()]
+    assert [(f["status"], f["co2ePerUnit"], f["validFrom"]) for f in cea] == [("APPROVED", v, f"{y}-04-01") for y, v, _ver, _rel in released]
+    assert all("To confirm" not in f["citation"] and f"version {ver}" in f["citation"] for f, (_y, _v, ver, _r) in zip(cea, released))
     eeio = next(f for f in rows if f["code"] == "EEIO_IN_FABRIC")
     assert (await api.post(f"{LIB}/{eeio['id']}/submit")).status_code == 409
     assert (await api.get(f"{LIB}/{eeio['id']}/impact")).status_code == 409
     body = {k: eeio[k] for k in ("name", "source", "region", "activityType", "activityUnit", "scope", "scope3Category", "level", "validFrom")}
-    body |= {"co2ePerUnit": 0.0081, "citation": "TODO still to check"}
+    body |= {"co2ePerUnit": 0.0081, "citation": "To confirm: still to check"}
     assert (await ok(await api.put(f"{LIB}/{eeio['id']}", json=body)))["status"] == "NEEDS_SOURCE_CHECK"
     body["citation"] = "India EEIO 2019 table, sector 'Textiles', test value."
     f = await ok(await api.put(f"{LIB}/{eeio['id']}", json=body))
@@ -217,7 +224,7 @@ async def test_overview_lists_all_15_categories_with_relevance_methods_and_dqi(a
     await as_(api, LEAD)
     o = await overview(api)
     assert [c["n"] for c in o["categories"]] == list(range(1, 16))
-    assert o["lineItems"] and o["run"]["engineVersion"] in (2, 4) and o["screened"] == 14 and o["relevant"] == 9
+    assert o["lineItems"] and o["run"]["engineVersion"] in S3_ENGINES and o["screened"] == 14 and o["relevant"] == 9
     cats = {c["n"]: c for c in o["categories"]}
     assert cats[8]["relevance"] == "NOT_RELEVANT" and cats[8]["justification"] and cats[8]["tco2e"] is None
     assert cats[2]["relevance"] == "RELEVANT" and cats[2]["tco2e"] is None and "no data" in cats[2]["note"]
@@ -306,7 +313,9 @@ async def test_factor_set_approval_no_longer_runs_a_calculation(api):
                                                               "changes": [{"factorCode": "GRID_ELEC_IN", "value": 0.71, "citation": "Test value"}]}))
     runs_before = len(await ok(await api.get("/api/esg/calc/runs")))
     await as_(api, LEAD)
-    out = await ok(await api.post(f"/api/esg/factors/sets/{d['id']}/approve"))
+    assert (await api.post(f"/api/esg/factors/sets/{d['id']}/approve")).status_code == 422  # a reason is required
+    out = await ok(await api.post(f"/api/esg/factors/sets/{d['id']}/approve", json={"reason": "CEA baseline database update"}))
+    assert out["reason"] == "CEA baseline database update"
     assert "runId" not in out and out["recalculated"] == 0 and out["restatementRequired"] and out["changed"] > 0
     assert len(await ok(await api.get("/api/esg/calc/runs"))) == runs_before
     await run(api, code=409)
@@ -341,7 +350,7 @@ async def test_switched_off(api):
     assert (await api.get(f"{S3}/overview")).status_code == 404
     out = await run(api)
     runs = await ok(await api.get("/api/esg/calc/runs"))
-    assert next(r for r in runs if r["id"] == out["runId"])["engineVersion"] in (1, 3)  # 3 when the social flag is on
+    assert next(r for r in runs if r["id"] == out["runId"])["engineVersion"] not in S3_ENGINES  # line items off: no Scope 3 engine
     v = await ok(await api.post(f"/api/esg/calc/runs/{out['runId']}/verify"))
     assert v["reproducible"]
     old = await ok(await api.get("/api/esg/scope3", params={"fy": FY}))

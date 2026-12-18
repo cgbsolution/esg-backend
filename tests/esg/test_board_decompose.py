@@ -77,7 +77,7 @@ def test_headline_says_absolute_up_and_intensity_down_from_the_facts():
     f = facts()
     text = N.template(f)
     assert text == N.template(f)  # same facts, same words
-    assert text.startswith("Scope 1+2 emissions rose 3.6 % to 55,156.1 tCO2e in FY 2025-26, while intensity per ₹ crore of turnover fell 5.3 %.")
+    assert text.startswith("Scope 1+2 emissions rose 3.6% to 55,156.1 tCO2e in FY 2025-26, while intensity per ₹ crore of turnover fell 5.3%.")
     assert "Growth in turnover added 4,875.9 tCO2e and lower intensity removed 2,971.8 tCO2e." in text
     assert "3 assurance queries are open." in text
     ok, unknown, _ = N.check(text, f, template_text=text)  # also checks three to five sentences

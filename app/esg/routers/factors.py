@@ -28,6 +28,7 @@ from .. import models_scope3 as S
 from ..access import EsgCtx, audit, fy_bounds, require_esg
 from ..common import site_map, user_names
 from ..flags import need_flag
+from ..formatting import noun
 from ..scope3 import gwp as G
 from ..scope3.catalog import ACTIVITIES, CATEGORIES, UNITS
 from ..scope3.service import approval_effect, factor_row, impact, library_out, raise_flags
@@ -38,7 +39,8 @@ SOURCE_LABEL = {"CEA": "Central Electricity Authority (India)", "IPCC": "IPCC 20
                 "GHG_PROTOCOL": "GHG Protocol", "EEIO": "India EEIO (Exiobase-derived)", "SUPPLIER": "Supplier-specific", "CUSTOM": "Custom"}
 LEVEL_LABEL = {"SUPPLIER": "Supplier-specific", "SITE": "Site-specific", "NATIONAL": "National (for the period)", "DEFAULT": "Default (IPCC, DEFRA, EEIO)"}
 CODE_RE = re.compile(r"^[A-Z0-9][A-Z0-9._-]{1,63}$")
-TODO = "TODO"
+# A citation that still says what to check: "To confirm: …" (older rows: "TODO").
+PENDING_CITATION = re.compile(r"^\s*to confirm\b|\bTODO\b", re.I)
 MAX_UPLOAD = 5 * 1024 * 1024
 CSV_COLUMNS = ["code", "name", "source", "source_version", "region", "activity_type", "activity_unit", "scope", "scope3_category", "level",
                "supplier_code", "site_code", "kind", "co2e_per_unit", "gas_co2", "gas_ch4", "gas_n2o", "facility_tco2e", "share_pct",
@@ -59,7 +61,7 @@ def _now() -> datetime:
 
 
 def needs_check(citation: str | None) -> bool:
-    return not (citation or "").strip() or TODO in (citation or "")
+    return not (citation or "").strip() or bool(PENDING_CITATION.search(citation or ""))
 
 
 class FactorIn(BaseModel):
@@ -236,7 +238,7 @@ async def csv_template(ctx: EsgCtx = Depends(_dep(READ))):
     w = csv.writer(buf)
     w.writerow(CSV_COLUMNS)
     w.writerow(["CUSTOM_FABRIC_KG", "Knitted cotton fabric, cradle-to-gate (example)", "CUSTOM", "", "IN", "material.cotton_fabric", "kg", "S3", "1",
-                "DEFAULT", "", "", "PER_UNIT", "0.0", "", "", "", "", "", "2024-04-01", "", "", "TODO: cite the study or database this value comes from",
+                "DEFAULT", "", "", "PER_UNIT", "0.0", "", "", "", "", "", "2024-04-01", "", "", "To confirm: cite the study or database this value comes from",
                 "", "", "false"])
     return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="factor-import-template.csv"'})
 
@@ -496,7 +498,7 @@ def _day(v: str | None) -> date | None:
 
 
 async def import_rows(db: AsyncSession, partition: str, user_id: str, rows: list[dict]) -> tuple[list[S.EsgFactor], list[dict]]:
-    """Each row becomes a draft (or a NEEDS_SOURCE_CHECK row when its citation is a TODO); bad rows come back with the reason."""
+    """Each row becomes a draft (or a NEEDS_SOURCE_CHECK row when its citation still starts "To confirm"); bad rows come back with the reason."""
     partners = {}
     for p in (await db.execute(select(M.ValueChainPartner).where(M.ValueChainPartner.partition == partition)
                                .order_by(M.ValueChainPartner.fyLabel))).scalars():
@@ -563,7 +565,7 @@ async def import_csv(file: UploadFile = File(...), ctx: EsgCtx = Depends(_dep(MA
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e) or "The file could not be read") from e
     missing = [c for c in ("name", "activity_type", "activity_unit", "valid_from", "citation") if c not in {c.strip().lower() for c in cols}]
     if missing:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Missing column(s): {', '.join(missing)}. Download the template for the layout.")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Missing {noun(len(missing), 'column')}: {', '.join(missing)}. Download the template for the layout.")
     if len(rows) > 2000:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "At most 2,000 factors per file")
     made, rejected = await import_rows(db, ctx.partition, ctx.user.id, rows)

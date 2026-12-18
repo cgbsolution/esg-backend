@@ -101,7 +101,8 @@ async def test_every_ai_call_is_logged_even_when_it_fails(api, monkeypatch):
     assert a.data["v"] == 0.5
     with pytest.raises(ai.AiError):
         await ai.ask(PROMPT, partition="KAVERI", provider="mock", text="x", context={"d": 0})
-    rows = (await api.db.execute(select(EsgAiCall).where(EsgAiCall.purpose == "t_echo").order_by(EsgAiCall.createdAt))).scalars().all()
+    # the whole test is one transaction, so both rows carry the same createdAt: put them in order by status
+    rows = (await api.db.execute(select(EsgAiCall).where(EsgAiCall.purpose == "t_echo").order_by(EsgAiCall.status.desc()))).scalars().all()
     assert [r.status for r in rows] == ["OK", "ERROR"]
     assert rows[0].outputJson == {"v": 0.5, "name": "***"} and rows[0].inputHash == rows[1].inputHash
 
@@ -140,7 +141,7 @@ async def test_me_carries_company_config(api):
     me = (await (await api.login(LEAD)).get("/api/esg/me")).json()
     assert me["shortName"] == "KTW" and me["flags"]["ff_anomaly"] and me["display"]["ltifr"] == 2
     assert me["currentFy"] == "FY 2026-27" and me["currentMonth"] == "2026-04-01" and "partition" not in me
-    assert "averi" not in str(me)
+    assert "KAVERI" not in str(me)  # the internal company key stays off the screen (the company's name may say Kaveri)
 
 
 async def test_settings_need_admin_and_are_audited(api):
@@ -217,5 +218,5 @@ async def test_contributors_get_tamil_metric_names(api):
 async def test_sign_in_page_lists_roles_per_company(api):
     accounts = (await api.get("/api/auth/demo-accounts")).json()
     companies = {a["company"] for a in accounts}
-    assert {"KTW Garments Ltd", "Page Demo (sample data)"} <= companies
-    assert not any("averi" in a["email"] or "averi" in a["company"] for a in accounts)
+    assert {"Kaveri Threadworks Ltd", "Page Demo (sample data)"} <= companies
+    assert not any("KAVERI" in a["email"] + a["company"] or "kaveri" in a["email"] for a in accounts)  # names, never the internal key

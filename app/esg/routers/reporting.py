@@ -18,7 +18,7 @@ from app.core.deps import get_db
 
 from .. import models as M
 from ..access import EsgCtx, audit, require_esg
-from ..calc import S3_METHODS
+from ..calc import CORE_ENGINES, S3_METHODS
 from ..catalog import CORE_ATTRIBUTES, RESULTS
 from ..common import result_label, user_names
 from ..formatting import num
@@ -26,7 +26,7 @@ from ..frameworks import FRAMEWORK_LABELS, NARRATIVE_SLOTS, framework_view, runs
 from ..units import fmt_inr
 from ..social import catalog as SC
 from ..social.policies import policy_matrix
-from ..xbrl import build_instance, readiness
+from ..xbrl import build_instance, company_map, readiness
 
 # result rows without the large lineage arrays
 _LIGHT = (defer(M.EsgCalcResult.inputRecordIds), defer(M.EsgCalcResult.factorIds))
@@ -138,19 +138,62 @@ async def brsr_core(fy: str | None = None, ctx: EsgCtx = Depends(require_esg(Non
                                                                  M.EsgCalcResult.plantId.is_(None), M.EsgCalcResult.periodMonth.is_(None)))).scalars():
             res[r.resultCode] = r
     flags = await _flags(db, ctx.partition, fy)
+    run = await db.get(M.EsgCalculationRun, run_id) if run_id else None
+    old_engine = run is not None and run.engineVersion not in CORE_ENGINES
+    ppp = await _ppp_basis(db, res)
     attrs = []
     for n, (title, codes) in CORE_ATTRIBUTES.items():
         figs = []
         for c in codes:
             r = res.get(c)
+            missing = ("Not in this run: it was calculated before the BRSR Core breakdowns. Recalculate the year to add it."
+                       if old_engine else "Cannot be computed — not calculated yet.")
             figs.append({"resultCode": c, "label": result_label(c), "unit": RESULTS[c][1],
                          "resultId": r.id if r else None, "value": r.value if r else None,
                          "computable": bool(r and r.computable),
-                         "note": (r.note if r else "Cannot be computed — not calculated yet."),
+                         "note": (r.note if r else missing),
+                         "basis": ppp["text"] if (ppp and c.endswith("_PPP")) else None,
                          "recalculated": c in flags})
-        attrs.append({"attribute": n, "title": title, "figures": figs,
-                      "status": "COMPLETE" if all(f["computable"] for f in figs) else ("PARTIAL" if any(f["computable"] for f in figs) else "CANNOT_BE_COMPUTED")})
-    return {"fy": fy, "runId": run_id, "attributes": attrs}
+        checks = _core_checks(n, res)
+        ok = all(f["computable"] for f in figs)
+        status_ = "COMPLETE" if ok and not checks else ("PARTIAL" if any(f["computable"] for f in figs) else "CANNOT_BE_COMPUTED")
+        attrs.append({"attribute": n, "title": title, "figures": figs, "checks": checks, "status": status_})
+    return {"fy": fy, "runId": run_id, "engineVersion": run.engineVersion if run else None, "attributes": attrs, "ppp": ppp}
+
+
+async def _ppp_basis(db: AsyncSession, res: dict) -> dict | None:
+    """The PPP conversion the run used for the PPP-adjusted intensities: rate, set and source, disclosed beside the figures."""
+    rid = next((res[c].id for c in ("GHG_INTENSITY_PPP", "ENERGY_INTENSITY_PPP") if c in res), None)
+    ids = (await db.execute(select(M.EsgCalcResult.factorIds).where(M.EsgCalcResult.id == rid))).scalar_one_or_none() if rid else None
+    if not ids:
+        return None
+    row = (await db.execute(select(M.EmissionFactor, M.EmissionFactorSet).join(M.EmissionFactorSet, M.EmissionFactorSet.id == M.EmissionFactor.setId)
+                            .where(M.EmissionFactor.id.in_(ids), M.EmissionFactor.factorCode == "PPP_INR_PER_USD"))).first()
+    if row is None:
+        return None
+    f, s = row
+    text = f"Revenue converted at {f.value:g} ₹ per international $ (PPP), from {s.name}: {f.citation}"
+    return {"value": f.value, "unit": f.unit, "setName": s.name, "citation": f.citation, "text": text}
+
+
+WASTE_BALANCE_TOLERANCE = 0.05
+
+
+def _core_checks(attribute: int, res: dict) -> list[str]:
+    """Consistency checks an attribute must pass, beyond every figure being present, to be complete."""
+    v = lambda c: res[c].value if c in res and res[c].value is not None else None  # noqa: E731
+    out: list[str] = []
+    if attribute == 4:
+        gen, rec, dis = v("WASTE_TOTAL_T"), v("WASTE_RECOVERED_T"), v("WASTE_DISPOSED_T")
+        if gen and rec is not None and dis is not None and gen - rec - dis > WASTE_BALANCE_TOLERANCE * gen:
+            gap = gen - rec - dis
+            out.append(f"{gap:,.1f} t of the {gen:,.1f} t generated is neither recovered nor disposed "
+                       f"({gap / gen * 100:.1f}%). Record where it went, or that it is held on site, before the year is complete.")
+    if attribute == 2:
+        dis, parts = v("WATER_DISCHARGE_KL"), [v(f"WATER_DIS_{d}_{t}_KL") for d in ("SURFACE", "GROUND", "SEA", "THIRD", "OTHER") for t in ("NT", "T")]
+        if dis and all(p is not None for p in parts) and abs(sum(parts) - dis) > 0.01 * dis:
+            out.append("Water discharged by destination does not add up to the total discharged.")
+    return out
 
 
 class NarrativeIn(BaseModel):
@@ -300,9 +343,48 @@ async def export_pdf(fy: str | None = None, ctx: EsgCtx = Depends(require_esg("E
             title = f"Section C - Principle {key.split('.', 1)[1].lstrip('P')}"
         pdf.cell(0, 8, t(title), new_x="LMARGIN", new_y="NEXT")
         if key == "B" and data.get("policyMatrix"):
+            # Section B questions 1 to 12 in order: Yes / No questions as a table by principle, the rest in words.
             pm = data["policyMatrix"]
-            grid(f"Policy and management processes, from the policy register ({pm['fy']})", ["Disclosure question", *pm["principles"]],
-                 [[f"{row['key']}. {row['label']}", *[row["cells"][p]["value"] for p in pm["principles"]]] for row in pm["rows"]], first=110.0)
+            ps = pm["principles"]
+            pdf.set_font(font, "I", 7.5)
+            pdf.multi_cell(0, 4.5, t(f"Policy and management processes ({pm['fy']}): questions 1 to 4, 10 and 11 from the policy register, "
+                                     "the rest from the Section B answers."), new_x="LMARGIN", new_y="NEXT")
+            batch: list[dict] = []
+
+            def flush_b() -> None:
+                if batch:
+                    grid("", ["Question", *ps], [[f"{r['key']}. {r.get('short') or r['label']}", *[r["cells"][p]["value"] for p in ps]]
+                                                 for r in batch], first=110.0)
+                    batch.clear()
+
+            for row in pm["rows"]:
+                company = row.get("scope") == "company"
+                if row.get("kind") == "yesno" and not company:
+                    batch.append(row)
+                    named = [f"{p}: {row['cells'][p]['detail']}" for p in ps if row["cells"][p].get("detail")]
+                    if named:
+                        flush_b()
+                        pdf.set_font(font, "", 7)
+                        pdf.multi_cell(0, 4, t(f"   {row['key']}. Agency - " + "; ".join(named)), new_x="LMARGIN", new_y="NEXT")
+                        pdf.ln(1)
+                    continue
+                flush_b()
+                pdf.set_font(font, "B", 7.5)
+                pdf.multi_cell(0, 4, t(f"{row['key']}. {row['label']}"), new_x="LMARGIN", new_y="NEXT")
+                pdf.set_font(font, "", 7.5)
+                if company:
+                    pdf.multi_cell(0, 4, t(row.get("value") or "-"), new_x="LMARGIN", new_y="NEXT")
+                    if row.get("detail"):
+                        pdf.multi_cell(0, 4, t(row["detail"]), new_x="LMARGIN", new_y="NEXT")
+                elif len({row["cells"][p]["value"] for p in ps}) == 1 and not any(row["cells"][p].get("detail") for p in ps):
+                    pdf.multi_cell(0, 4, t(f"   {ps[0]} to {ps[-1]}: {row['cells'][ps[0]]['value']}"), new_x="LMARGIN", new_y="NEXT")
+                else:
+                    for p in ps:
+                        c = row["cells"][p]
+                        pdf.multi_cell(0, 4, t(f"   {p}: {c['value']}" + (f" ({c['detail']})" if c.get("detail") else "")),
+                                       new_x="LMARGIN", new_y="NEXT")
+                pdf.ln(1.5)
+            flush_b()
         for r in data["sections"][key]:
             pdf.set_font(font, "B", 9)
             pdf.multi_cell(0, 5, t(f"{r['code']}  {r['title']}  [{r['indicatorClass'] or ''}{' | Core ' + str(r['coreAttribute']) if r['isCore'] else ''}]"),
@@ -352,17 +434,71 @@ async def _xbrl(db, ctx, fy):
                 seen.add(k)
                 facts.append({"resultCode": f["resultCode"], "fy": y, "value": c["value"], "unit": c["unit"]})
     xml, xsd, version = build_instance(cin=ctx.setting.cin or "UNKNOWN", company=ctx.setting.companyName, fys=data["fys"], facts=facts,
-                                       entry_setting=ctx.setting.xbrlEntryPoint)
+                                       entry_setting=ctx.setting.xbrlEntryPoint, element_map=company_map(ctx.setting.settingsJson))
     return data, xml, xsd, version
 
 
 @router.get("/brsr/filing-readiness")
-async def filing_readiness(fy: str | None = None, ctx: EsgCtx = Depends(require_esg("ESG.ADMIN")), db: AsyncSession = Depends(get_db)):
-    """For admins: whether the next XBRL export can be filed as it stands, and what is missing."""
+async def filing_readiness(fy: str | None = None, ctx: EsgCtx = Depends(require_esg(None)), db: AsyncSession = Depends(get_db)):
+    """Whether the BRSR can be filed as it stands, and what is missing: the content (narratives, placeholders,
+    Core completeness, bills, assessor queries) and the XBRL package (year locked, CIN, taxonomy, element map)."""
+    if not (ctx.has("ESG.REPORT") or ctx.has("ESG.ADMIN")):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Missing permission 'ESG.REPORT'")
     data = await brsr(fy=fy, ctx=ctx, db=db)
+    fy_ = data["fys"][-1]
     codes = {f["resultCode"] for r in data["rows"] for f in r["figures"] if f["kind"] == "METRIC" and any(c is not None for c in f["byFy"].values())}
-    return {"fy": data["fys"][-1], "lastVersion": ctx.setting.xbrlTaxonomyVersion,
-            **readiness(setting=ctx.setting.xbrlEntryPoint, cin=ctx.setting.cin, fy_locked=bool(data.get("fyLocked")), result_codes=codes)}
+    pkg = readiness(setting=ctx.setting.xbrlEntryPoint, cin=ctx.setting.cin, fy_locked=bool(data.get("fyLocked")), result_codes=codes,
+                    company=company_map(ctx.setting.settingsJson))
+    content = await _content_checks(db, ctx, data)
+    checks = content + pkg["checks"]
+    return {"fy": fy_, "lastVersion": ctx.setting.xbrlTaxonomyVersion,
+            "lastExportAt": ctx.setting.xbrlLastExportAt.isoformat() if ctx.setting.xbrlLastExportAt else None,
+            **pkg, "checks": checks, "ready": all(c["ok"] for c in checks), "contentReady": all(c["ok"] for c in content)}
+
+
+def _plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+async def _content_checks(db: AsyncSession, ctx: EsgCtx, data: dict) -> list[dict]:
+    """What in the report itself is not ready to file."""
+    import json
+
+    from ..access import fy_bounds, months_between
+    from ..assurance_counts import query_counts
+    from ..dq import missing_evidence
+    from ..frameworks import has_placeholder
+
+    fy_ = data["fys"][-1]
+    narr = [r for r in data["rows"] if r["valueKind"] == "NARRATIVE"]
+    unwritten = [r["code"] for r in narr if r["coverage"] != "FULL"]
+    holders = sorted({r["code"] for r in narr for f in r["figures"] if f["kind"] == "NARRATIVE"
+                      and has_placeholder((f["byFy"].get(fy_) or {}).get("text"))})
+    if data.get("policyMatrix") and has_placeholder(json.dumps(data["policyMatrix"], ensure_ascii=False)):
+        holders.append("Section B")
+    core = data.get("core") or {}
+    core_open = [a for a in core.get("attributes", []) if a["status"] != "COMPLETE"]
+    no_bill = await missing_evidence(db, ctx.partition, months_between(*fy_bounds(fy_)))
+    q = await query_counts(db, ctx.partition)
+    return [
+        {"key": "narratives", "ok": not unwritten, "label": "Narratives approved for this year",
+         "detail": "Every narrative disclosure is written and approved for this year." if not unwritten
+         else f"{_plural(len(unwritten), 'narrative disclosure')} not approved for {fy_}.", "items": unwritten[:50]},
+        {"key": "placeholders", "ok": not holders, "label": "No placeholder text",
+         "detail": "No text still holds a placeholder." if not holders
+         else f"{_plural(len(holders), 'disclosure')} still {'holds' if len(holders) == 1 else 'hold'} placeholder text, such as a “to be decided” note or an [insert …] marker.",
+         "items": holders[:50]},
+        {"key": "core", "ok": bool(core.get("attributes")) and not core_open, "label": "BRSR Core complete",
+         "detail": "All nine Core attributes are complete." if core.get("attributes") and not core_open
+         else f"{_plural(len(core_open), 'Core attribute')} not complete: " + ", ".join(str(a["attribute"]) for a in core_open[:9]) + ".",
+         "items": [a["attribute"] for a in core_open]},
+        {"key": "evidence", "ok": not no_bill, "label": "Every billed value has its bill",
+         "detail": "Every value that needs a bill has one attached." if not no_bill
+         else f"{_plural(len(no_bill), 'value')} of {fy_} {'needs' if len(no_bill) == 1 else 'need'} a bill and {'has' if len(no_bill) == 1 else 'have'} none attached."},
+        {"key": "queries", "ok": q.open == 0, "label": "No open assessor queries",
+         "detail": "No assessor query is waiting for the company." if q.open == 0
+         else f"{_plural(q.open, 'assessor query', 'assessor queries')} waiting for an answer."},
+    ]
 
 
 @router.get("/brsr/export.xbrl")
@@ -370,16 +506,42 @@ async def export_xbrl(fy: str | None = None, ctx: EsgCtx = Depends(require_esg("
     data, xml, _xsd, version = await _xbrl(db, ctx, fy)
     s = await db.get(M.EsgTenantSetting, ctx.setting.id)
     s.xbrlTaxonomyVersion = version
+    s.xbrlLastExportAt = datetime.now(timezone.utc)
     await audit(db, ctx.partition, ctx.user, "BRSR_EXPORT_XBRL", "BRSR", None, {"fy": data["fys"][-1], "taxonomyVersion": version})
     await db.commit()
     return Response(xml, media_type="application/xml", headers={
         "Content-Disposition": f'attachment; filename="BRSR-{data["fys"][-1].replace(" ", "")}.xml"', "X-Xbrl-Taxonomy-Version": version})
 
 
-@router.get("/brsr/esg-brsr-demo.xsd")
+@router.get("/brsr/brsr-portal.xsd")
+@router.get("/brsr/esg-brsr-demo.xsd", include_in_schema=False)  # the address exports made before the rename point at
 async def export_xsd(fy: str | None = None, ctx: EsgCtx = Depends(require_esg("ESG.REPORT")), db: AsyncSession = Depends(get_db)):
     _d, _xml, xsd, _v = await _xbrl(db, ctx, fy)
     return Response(xsd, media_type="application/xml")
+
+
+@router.get("/brsr/xbrl/element-template.csv")
+async def element_template(fy: str | None = None, ctx: EsgCtx = Depends(require_esg(None)), db: AsyncSession = Depends(get_db)):
+    """Every figure the XBRL export carries, with the element already mapped, for the company to fill in
+    from the SEBI BRSR taxonomy and load in Settings."""
+    if not (ctx.has("ESG.REPORT") or ctx.has("ESG.ADMIN")):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Missing permission 'ESG.REPORT'")
+    data = await brsr(fy=fy, ctx=ctx, db=db)
+    mapped = (company_map(ctx.setting.settingsJson) or {}).get("elements") or {}
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["resultCode", "element", "figure", "unit", "disclosures"])
+    seen: dict[str, list] = {}
+    for r in data["rows"]:
+        for f in r["figures"]:
+            if f["kind"] == "METRIC" and f.get("resultCode"):
+                row = seen.setdefault(f["resultCode"], [f["resultCode"], mapped.get(f["resultCode"], ""), f["label"], f.get("unit") or "", []])
+                if r["code"] not in row[4]:
+                    row[4].append(r["code"])
+    for row in sorted(seen.values()):
+        w.writerow([*row[:4], " ".join(row[4])])
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="BRSR-element-map-{data["fys"][-1].replace(" ", "")}.csv"'})
 
 
 @router.get("/brsr/export.csv")

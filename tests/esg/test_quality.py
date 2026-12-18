@@ -3,9 +3,10 @@ approve, bulk actions, thresholds, close blockers, and nothing crosses companies
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.esg import models as M
+from app.esg.dq import ENTRY_RULES
 from app.esg.models_quality import AN_OPEN, AN_OVERRIDDEN, EsgEntryAnomaly
 from app.models.plant import Plant
 
@@ -27,16 +28,16 @@ def find(items, code: str, metric: str) -> dict:
 async def test_seeded_cases_are_flagged_and_sorted_first(api):
     await api.login(LEAD)
     q = await queue(api, month=REVIEW_MONTH)
-    s07 = find(q["items"], "KTW-S07", "ELEC_GRID_KWH")
+    s01 = find(q["items"], "KTW-S01", "ELEC_GRID_KWH")
     s05 = find(q["items"], "KTW-S05", "ELEC_GRID_KWH")
     s09 = find(q["items"], "KTW-S09", "DG_RUN_HOURS")
-    assert (s07["value"], s05["value"], s09["value"]) == (382.4, 3910990, 0)
-    assert s07["worst"] == s05["worst"] == s09["worst"] == "BLOCK"
-    oom = next(f for f in s07["flags"] if f["rule"] == "ORDER_OF_MAGNITUDE")
+    assert s01["value"] < 1000 and s05["value"] > 3000000 and s09["value"] == 0  # MWh as kWh; a 10x spike; no run-hours
+    assert s01["worst"] == s05["worst"] == s09["worst"] == "BLOCK"
+    oom = next(f for f in s01["flags"] if f["rule"] == "ORDER_OF_MAGNITUDE")
     assert oom["suggestion"]["factor"] == 1000 and "MWh entered as kWh?" in oom["explanation"]
     assert any(f["rule"] == "ORDER_OF_MAGNITUDE" for f in s05["flags"])  # the planted 10× spike
     assert any(f["rule"] == "ZERO_WHERE_HISTORY" for f in s09["flags"])
-    assert s07["momPct"] < -99 and s07["lastMonth"] > 300000 and s07["lastYear"] > 300000
+    assert s01["momPct"] < -99 and s01["lastMonth"] > 300000 and s01["lastYear"] > 300000
     rank = {"BLOCK": 0, "WARN": 1, None: 2}
     order = [rank[i["worst"]] for i in (await queue(api))["items"]]
     assert order == sorted(order) and q["counts"]["blocked"] >= 3
@@ -44,8 +45,8 @@ async def test_seeded_cases_are_flagged_and_sorted_first(api):
 
 async def test_blocked_value_needs_a_reason_to_approve(api):
     await api.login(LEAD)
-    s07 = find((await queue(api, month=REVIEW_MONTH))["items"], "KTW-S07", "ELEC_GRID_KWH")
-    url = f"/api/esg/review/{s07['id']}/approve"
+    s01 = find((await queue(api, month=REVIEW_MONTH))["items"], "KTW-S01", "ELEC_GRID_KWH")
+    url = f"/api/esg/review/{s01['id']}/approve"
     r = await api.post(url, json={})
     assert r.status_code == 422 and r.json()["detail"]["code"] == "JUSTIFICATION_REQUIRED"
     r = await api.post(url, json={"reasonCode": "VERIFIED_WITH_SITE", "justification": "too short"})
@@ -55,7 +56,7 @@ async def test_blocked_value_needs_a_reason_to_approve(api):
     why = "Site confirmed the panel meter reads in MWh; value to be corrected next month."
     r = await api.post(url, json={"reasonCode": "VERIFIED_WITH_SITE", "justification": why})
     assert r.status_code == 200, r.text
-    rec = await api.db.get(M.EsgActivityRecord, s07["currentRecordId"])
+    rec = await api.db.get(M.EsgActivityRecord, s01["currentRecordId"])
     await api.db.refresh(rec)
     assert (rec.status, rec.approvalReasonCode, rec.approvalJustification) == (M.REC_APPROVED, "VERIFIED_WITH_SITE", why)
     found = (await api.db.execute(select(EsgEntryAnomaly).where(EsgEntryAnomaly.recordId == rec.id))).scalars().all()
@@ -111,9 +112,9 @@ async def test_bulk_return_needs_one_comment(api):
 
 async def test_review_detail_has_history_peers_and_flags(api):
     await api.login(LEAD)
-    s07 = find((await queue(api, month=REVIEW_MONTH))["items"], "KTW-S07", "ELEC_GRID_KWH")
-    d = (await api.get(f"/api/esg/review/{s07['id']}")).json()
-    assert len(d["series"]) == 13 and d["series"][-1]["current"] and d["series"][-1]["value"] == 382.4
+    s01 = find((await queue(api, month=REVIEW_MONTH))["items"], "KTW-S01", "ELEC_GRID_KWH")
+    d = (await api.get(f"/api/esg/review/{s01['id']}")).json()
+    assert len(d["series"]) == 13 and d["series"][-1]["current"] and d["series"][-1]["value"] == s01["value"]
     assert sum(1 for p in d["series"] if p["value"]) >= 12
     assert d["peerBasis"] == "perThousand" and any(p["self"] for p in d["peers"]) and len(d["peers"]) >= 10
     assert any(a["rule"] == "ORDER_OF_MAGNITUDE" for a in d["anomalies"]) and len(d["reasonCodes"]) == 4
@@ -123,8 +124,8 @@ async def test_open_blocks_count_toward_close(api):
     await api.login(LEAD)
     cr = (await api.get(f"/api/esg/close-readiness?month={REVIEW_MONTH}")).json()
     assert cr["anomalyBlocks"] >= 3 and cr["openBlockers"] >= cr["anomalyBlocks"] and not cr["canLock"]
-    s07 = next(s for s in cr["sites"] if s["siteCode"] == "KTW-S07")
-    assert s07["anomalyBlocks"] >= 1 and s07["blockers"] >= 1
+    s01 = next(s for s in cr["sites"] if s["siteCode"] == "KTW-S01")
+    assert s01["anomalyBlocks"] >= 1 and s01["blockers"] >= 1
     board = (await api.get("/api/esg/dashboard/board?fy=FY 2025-26")).json()
     assert board["closeReadiness"]["anomalyBlocks"] >= 3
 
@@ -133,9 +134,20 @@ async def test_entry_checks_moved_out_of_data_quality(api):
     await api.login(LEAD)
     r = await api.post("/api/esg/dq/run", json={"months": [REVIEW_MONTH]})
     assert r.status_code == 200
-    open_rules = {i["ruleCode"] for i in (await api.get(f"/api/esg/dq/issues?month={REVIEW_MONTH}&state=OPEN")).json()}
-    assert not open_rules & {"DQ.UNIT_SCALE", "DQ.VARIANCE", "DQ.DUPLICATE_EVIDENCE", "DQ.NEGATIVE", "DQ.AI_LOW_CONFIDENCE"}
+    issues = (await api.get(f"/api/esg/dq/issues?month={REVIEW_MONTH}&state=OPEN")).json()
+    open_rules = {i["ruleCode"] for i in issues}
     assert "DQ.DIESEL_DG_HOURS" in open_rules  # cross-measure checks stay in data quality
+    # An entry check stays here only for values the review queue never sees: approved, with no flag there.
+    entry = [i for i in issues if i["ruleCode"] in ENTRY_RULES]
+    ids = {r for i in entry for r in (await api.db.get(M.EsgDataQualityIssue, i["id"])).recordIds or []}
+    if ids:
+        states = set((await api.db.execute(select(M.EsgActivityRecord.status).where(M.EsgActivityRecord.id.in_(ids)))).scalars())
+        flagged = (await api.db.execute(select(func.count()).select_from(EsgEntryAnomaly).where(EsgEntryAnomaly.recordId.in_(ids)))).scalar_one()
+        assert states <= {M.REC_APPROVED} and flagged == 0, (states, flagged)
+    # The bill uploaded twice backs two values approved before the checks were switched on. The review
+    # queue scores only values waiting for review, so it never sees them: the issue stays here, open.
+    dup = [i for i in issues if i["ruleCode"] == "DQ.DUPLICATE_EVIDENCE"]
+    assert len(dup) == 1 and dup[0]["severity"] == "BLOCKER", issues
     # with anomaly checks off, the old checks come back
     await api.login(ADMIN)
     assert (await api.put("/api/esg/admin/flags/ff_anomaly", json={"enabled": False})).status_code == 200

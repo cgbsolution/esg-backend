@@ -37,7 +37,7 @@ from datetime import date, datetime
 from statistics import fmean
 
 from ..catalog import METRIC_BY_CODE
-from ..formatting import IST
+from ..formatting import IST, noun
 from ..units import UnitError, allowed_units, to_canonical
 
 AGGREGATES = ("sum", "avg", "last")
@@ -132,7 +132,7 @@ def check(spec: dict, columns: list[str] | None = None) -> list[str]:
             out.append("Choose the column (or columns) that say which metric a row is.")
         bad = sorted({v for v in m["map"].values() if v and v not in METRIC_BY_CODE})
         if bad:
-            out.append(f"Unknown metric code(s): {', '.join(bad)}.")
+            out.append(f"Unknown metric {noun(len(bad), 'code')}: {', '.join(bad)}.")
         if not any(m["map"].values()):
             out.append("Map at least one source value to a metric.")
     elif m["by"] == "meter" and site["by"] != "meter":
