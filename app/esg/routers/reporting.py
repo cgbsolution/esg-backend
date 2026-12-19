@@ -275,7 +275,7 @@ async def export_pdf(fy: str | None = None, ctx: EsgCtx = Depends(require_esg("E
     font = "Helvetica"
 
     def t(s: str) -> str:
-        return (s or "").replace("—", "-").replace("–", "-").replace("₹", "Rs ").replace("×", "x").replace("÷", "/").replace("≥", ">=").encode("latin-1", "replace").decode("latin-1")
+        return (s or "").replace("—", "-").replace("–", "-").replace("₹ ", "Rs ").replace("₹", "Rs ").replace("×", "x").replace("÷", "/").replace("≥", ">=").encode("latin-1", "replace").decode("latin-1")
 
     def grid(title: str, head: list[str], rows: list[list[str]], first: float = 70.0) -> None:
         """A BRSR table: the first column for the row label, the rest shared out."""
@@ -320,7 +320,8 @@ async def export_pdf(fy: str | None = None, ctx: EsgCtx = Depends(require_esg("E
     pdf.set_font(font, "", 10)
     pdf.cell(0, 6, t(f"Reporting year {fys[-1]}  |  CIN {ctx.setting.cin}  |  Comparatives: {', '.join(fys[:-1]) or 'none'}  |  "
                      f"{'All months locked' if data['fyLocked'] else 'PROVISIONAL - not all months locked'}"), new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 6, t("Synthetic demo data. Every figure can be traced to its source records in the ESG portal."), new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, t(("Sample data for a fictional company. " if ctx.setting.isDemo else "")
+                     + "Every figure can be traced to its source records in the ESG portal."), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(2)
     pdf.set_font(font, "B", 12)
     pdf.cell(0, 8, "BRSR Core - assurance attributes", new_x="LMARGIN", new_y="NEXT")

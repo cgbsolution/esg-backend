@@ -14,6 +14,8 @@ from app.esg.copilot.facts import CITE, Facts, check
 from app.esg.flags import set_flag
 from app.esg.models_analytics import EsgCopilotTurn
 from app.esg.models_platform import EsgAiCall
+from app.esg.models_quality import AN_OPEN, EsgEntryAnomaly
+from app.esg.quality.service import BLOCKING_STATES
 
 LEAD, CONTRIB, ASSESSOR = "sustainability.lead@ktw.demo", "contributor.s01@ktw.demo", "assessor@northgate-assurance.demo"
 PAGE_ADMIN = "esg.admin@page.demo"
@@ -47,6 +49,22 @@ async def test_why_scope2_rose_cites_the_run_hash_and_its_records(api):
     turn = await api.db.get(EsgCopilotTurn, t["id"])
     call = (await api.db.execute(select(EsgAiCall).where(EsgAiCall.refKind == "EsgCopilotTurn", EsgAiCall.refId == t["id"]))).scalar_one()
     assert call.purpose == "copilot.answer" and call.status == "OK" and turn.aiCallId == call.id and call.provider == "mock"
+
+
+async def test_a_corrected_value_is_no_longer_named_as_blocking(api):
+    await api.login(LEAD)
+    open_ = (await api.db.execute(select(EsgEntryAnomaly).join(M.EsgActivityRecord, M.EsgActivityRecord.id == EsgEntryAnomaly.recordId).where(
+        EsgEntryAnomaly.partition == "KAVERI", EsgEntryAnomaly.status == AN_OPEN, EsgEntryAnomaly.severity == "BLOCK",
+        M.EsgActivityRecord.isCurrent.is_(True), M.EsgActivityRecord.status.in_(BLOCKING_STATES)))).scalars().first()
+    assert open_ is not None, "the sample data holds a blocked value"
+    q = f"What is blocking the {open_.periodMonth:%B %Y} close?"
+    cites = (await ask(api, q))["citations"]
+    assert open_.recordId in {c.get("recordId") for c in cites}
+    assert not [c["label"] for c in cites if open_.metricCode in c["label"]], "sources name the figure, not its code"
+    rec = await api.db.get(M.EsgActivityRecord, open_.recordId)
+    rec.isCurrent, rec.status = False, M.REC_SUPERSEDED     # a corrected value took its place
+    await api.db.flush()
+    assert open_.recordId not in {c.get("recordId") for c in (await ask(api, q))["citations"]}
 
 
 async def test_a_number_no_lookup_returned_is_taken_out(api, monkeypatch):

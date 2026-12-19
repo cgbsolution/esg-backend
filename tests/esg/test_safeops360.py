@@ -94,6 +94,7 @@ async def test_status_shows_months_syncs_and_the_waiting_restatement(api):
     await api.login(LEAD)
     d = await ok(await api.get(SO))
     assert d["connected"] and d["mock"] and d["autoApprove"] and d["instanceUp"] and d["schedule"]
+    assert d["scheduleText"] == "Daily at 06:30 IST"  # words on the screen, never the cron line
     assert d["secretName"] == "ESG_SO360_SO360_KTW_DEMO_SECRET" and d["baseUrl"] is None
     months = {m["month"]: m for m in d["months"]}
     assert months["2026-06-01"]["status"] == "OK" and not months["2026-06-01"]["approvedInSource"]

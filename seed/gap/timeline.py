@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.esg.models_all  # noqa: F401  (every table registered)
 from app.core.config import get_settings
 from app.core.db import Base
-from app.esg.models import EsgAuditLog
+from app.esg.models import EsgAuditLog, EsgRestatement
 from seed import clock
 from seed.tenants import Tenant
 
@@ -88,6 +88,12 @@ async def seed(db: AsyncSession, t: Tenant) -> str:
             c.name: case((c > cutoff, literal(start) + (c - literal(first)) * k), else_=c) for c in tcols}))
         moved += r.rowcount or 0
     await _move_json(db, part, first, last, lambda x: start + (min(max(x, first), last) - first) * k)
+    # A request and its entry in the audit log are one moment, but the row is stamped when its transaction opens
+    # and the log when it closes: up to a minute apart on the machine that seeds.
+    rs, al = EsgRestatement.__table__, EsgAuditLog.__table__
+    asked = select(func.max(al.c.createdAt)).where(al.c.partition == part, al.c.action == "RESTATEMENT_REQUEST", al.c.entityId == rs.c.id)
+    await db.execute(update(rs).where(rs.c.partition == part, asked.correlate(rs).scalar_subquery().is_not(None))
+                     .values(createdAt=asked.correlate(rs).scalar_subquery(), updatedAt=rs.c.updatedAt))
     db.expire_all()
     await rechain(db, part)
     await db.execute(text('ALTER TABLE "EsgAuditLog" ENABLE TRIGGER USER'))

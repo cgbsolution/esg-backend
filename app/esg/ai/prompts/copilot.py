@@ -27,9 +27,10 @@ ANSWER = Prompt(
         "draft for the reporting team to check."),
 )
 
+# {site}, {closed} and {open} are filled in from the company's own sites and months (routers/copilot_v2.py).
 SUGGESTED = [
-    "Why did Scope 2 at KTW-S05 rise in April?",
+    "Why did Scope 2 at {site} change in {closed}?",
     "Which suppliers are still on spend-based factors?",
-    "What is blocking the April close?",
+    "What is blocking the {open} close?",
     "Draft the BRSR P6 energy narrative from approved data.",
 ]

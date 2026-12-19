@@ -19,7 +19,7 @@ EFFECT_LABEL = {"activity": "Activity", "mix": "Site mix", "intensity": "Intensi
 
 
 def t(s) -> str:
-    return (str(s) if s is not None else "").replace("—", "-").replace("–", "-").replace("₹", "Rs ").replace("×", "x").replace(
+    return (str(s) if s is not None else "").replace("—", "-").replace("–", "-").replace("₹ ", "Rs ").replace("₹", "Rs ").replace("×", "x").replace(
         "÷", "/").replace("≥", ">=").replace("Σ", "sum").replace("₂", "2").encode("latin-1", "replace").decode("latin-1")
 
 

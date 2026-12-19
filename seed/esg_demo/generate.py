@@ -478,6 +478,16 @@ async def main(args) -> None:
             handled = recycled + reused + v("WASTE_COPROCESSED_T") + round(haz * 0.4 + bm, 4) + v("WASTE_CND_T")
             add_rec(s, m, "WASTE_LANDFILL_T", round(max(gen - handled, 0.0), 4), source="IMPORT")
 
+        def packaging_routes(s: dict, m: date) -> None:
+            """Where a warehouse's packaging waste went, so its month balances too. Draws nothing from the shared
+            random sequence, so every other sample figure stays as it was."""
+            state = rng.getstate()
+            pk = values.get((s["id"], m, "WASTE_PACKAGING_T"), 0.0)
+            recycled = round(pk * 0.92, 3)
+            add_rec(s, m, "WASTE_RECYCLED_T", recycled, source="IMPORT")
+            add_rec(s, m, "WASTE_LANDFILL_T", round(pk - recycled, 4), source="IMPORT")
+            rng.setstate(state)
+
         hist_months = [m for m in g.months if m < g.review_month]
         for s in sites:
             for m in hist_months:
@@ -496,6 +506,8 @@ async def main(args) -> None:
                     add_rec(s, m, "TRAINING_HOURS_H", round(s["hc"] * rng.uniform(0.9, 1.4)), source="MANUAL", maker=users["hr"])
                     add_rec(s, m, "PERM_DISABILITY_COUNT", 1.0 if (s["code"] == T.code("S07") and m == first_of(START, 17)) else 0.0, source="MANUAL")
                     add_rec(s, m, "NEAR_MISS_COUNT", float(rng.randint(6, 22)), source="MANUAL")
+                elif s["type"] == "WAREHOUSE":
+                    packaging_routes(s, m)
             # EPR plastic at the corporate office
         for m in hist_months:
             add_rec(co, m, "EPR_PLASTIC_T", round(11.5 * season(m, 0.05) * rng.uniform(0.95, 1.05), 2), source="IMPORT", maker=users["proc"])

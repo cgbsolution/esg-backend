@@ -22,10 +22,11 @@ from ..access import EsgCtx
 from ..ai.client import Tool
 from ..ai.prompts import nullable, obj
 from ..analytics.lmdi import decompose
-from ..catalog import RESULTS
+from ..catalog import METRIC_BY_CODE, RESULTS
 from ..common import site_map
 from ..frameworks import runs_for_fys
 from ..models_quality import AN_OPEN, EsgEntryAnomaly
+from ..quality.service import BLOCK, BLOCKING_STATES
 from .facts import Facts
 
 MONTH_NAMES = {name.lower(): i for i, name in enumerate(calendar.month_name) if name}
@@ -343,7 +344,11 @@ class Toolbox:
             out["anomalies"] = {"note": "Anomaly checks are switched off for this company."}
             return out
         X = EsgEntryAnomaly
-        q = select(X).where(X.partition == self.ctx.partition, X.status == AN_OPEN)
+        # Flags on the values that count now: one on a value since corrected, or approved with a reason, blocks nothing
+        # (the same rule as the Close readiness page).
+        R = M.EsgActivityRecord
+        q = select(X).join(R, R.id == X.recordId).where(X.partition == self.ctx.partition, X.status == AN_OPEN, R.isCurrent.is_(True),
+                                                        or_(X.severity != BLOCK, R.status.in_(BLOCKING_STATES)))
         if plant:
             q = q.where(X.plantId == plant)
         if month:
@@ -355,9 +360,11 @@ class Toolbox:
         items = []
         for x in rows[:15]:
             site = sites.get(x.plantId, {}).get("code")
+            metric = METRIC_BY_CODE.get(x.metricCode, {})
+            name = metric.get("name", x.metricCode)
             items.append({"id": x.id, "rule": x.ruleCode, "severity": x.severity, "site": site, "month": mlabel(x.periodMonth),
-                          "metric": x.metricCode, "explanation": x.explanation, "observed": x.observed,
-                          "cite": self.facts.add(f"{x.metricCode}, {site}, {mlabel(x.periodMonth)} (flagged)", x.observed, None,
+                          "metric": x.metricCode, "metricName": name, "explanation": x.explanation, "observed": x.observed,
+                          "cite": self.facts.add(f"{name}, {site}, {mlabel(x.periodMonth)} (flagged)", x.observed, metric.get("unit"),
                                                  f"/records/{x.recordId}", "record", recordId=x.recordId) if x.observed is not None else None,
                           "expected": [x.expectedLow, x.expectedHigh]})
             self.facts.note(x.expectedLow, x.expectedHigh)

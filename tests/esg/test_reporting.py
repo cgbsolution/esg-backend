@@ -120,6 +120,14 @@ def test_pdf_and_csv_exports(c):
     assert get(c, MAKER, "/brsr/export.pdf", params={"fy": FY}).status_code == 403  # needs ESG.REPORT
 
 
+def test_the_pdf_calls_the_data_sample_only_for_a_demo_company(c):
+    import pypdfium2
+    p = get(c, LEAD, "/brsr/export.pdf", params={"fy": FY})
+    first = pypdfium2.PdfDocument(p.content)[0].get_textpage().get_text_range()
+    assert "Every figure can be traced to its source records" in first
+    assert "Synthetic" not in first and "Sample data" not in first  # this company is not marked as a demo
+
+
 def test_narrative_needs_an_approver_other_than_the_author(c):
     text = ("KTW Garments engages with policy makers only through its industry associations. "
             "No political contributions were made during the year.")

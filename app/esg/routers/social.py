@@ -38,6 +38,7 @@ from ..social import catalog as C
 from ..social import forms as F
 from ..social import policies as PM
 from ..social.policies import policy_matrix
+from .connectors import cron_words
 
 router = APIRouter(prefix="/api/esg/social", tags=["esg-social"])
 
@@ -426,8 +427,11 @@ async def save_governance_answer(body: GovernanceIn, ctx: EsgCtx = Depends(_dep(
 
 
 # ── SafeOps360 ──────────────────────────────────────────────────────────────
+_SYNC_BY = {"SCHEDULE": "Schedule", "SEED": "First load"}
+
+
 def _sync_out(s: EsgSafeOpsSync, names: dict[str, str], *, full: bool = False) -> dict:
-    d = {"id": s.id, "trigger": s.trigger, "by": names.get(s.triggeredById) if s.triggeredById else "Schedule" if s.trigger == "SCHEDULE" else s.trigger.title(),
+    d = {"id": s.id, "trigger": s.trigger, "by": names.get(s.triggeredById) if s.triggeredById else _SYNC_BY.get(s.trigger, s.trigger.title()),
          "startedAt": s.startedAt.isoformat(), "finishedAt": s.finishedAt.isoformat() if s.finishedAt else None, "status": s.status,
          "from": s.fromMonth.isoformat(), "to": s.toMonth.isoformat(), "error": s.error, "counts": s.countsJson or {},
          "payloadSha256": s.payloadSha256}
@@ -472,7 +476,8 @@ async def safeops360(ctx: EsgCtx = Depends(_dep("ESG.READ")), db: AsyncSession =
     names = await user_names(db, {s.triggeredById for s in syncs})
     mock = ln.baseUrl.startswith(K.MOCK_SCHEME)
     inst = (await db.execute(select(MockSafeOps360Instance).where(MockSafeOps360Instance.partition == ctx.partition))).scalar_one_or_none() if mock else None
-    return {"connected": True, "enabled": ln.enabled, "autoApprove": ln.autoApprove, "schedule": ln.schedule, "tenantRef": ln.tenantRef,
+    return {"connected": True, "enabled": ln.enabled, "autoApprove": ln.autoApprove, "schedule": ln.schedule, "scheduleText": cron_words(ln.schedule),
+            "tenantRef": ln.tenantRef,
             "mock": mock, "instanceUp": inst.available if inst else None, "baseUrl": None if mock else ln.baseUrl, "webUrl": ln.webUrl,
             "keyId": ln.keyId, "secretSet": bool(K.secret_for(ln.credentialsRef, mock=False)), "secretName": K.env_name(ln.credentialsRef),
             "months": [{"month": m.periodMonth.isoformat(), "status": m.status, "periodStatus": periods.get(m.periodMonth),

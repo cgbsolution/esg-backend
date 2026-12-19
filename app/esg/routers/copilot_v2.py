@@ -7,7 +7,9 @@ locked periods only). Suppliers sign in elsewhere and never reach this. Each tur
 
 from __future__ import annotations
 
+import calendar
 import logging
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -18,6 +20,7 @@ from app.core.deps import get_db
 from app.esg.committed import committed
 from app.models._base import gen_id
 
+from .. import models as M
 from ..access import EsgCtx, audit, require_esg
 from ..ai.client import AiError, Tool, tool_loop
 from ..ai.prompts.copilot import ANSWER, SUGGESTED
@@ -27,6 +30,7 @@ from ..copilot.facts import Facts, check
 from ..copilot.tools import Toolbox
 from ..flags import need_flag
 from ..models_analytics import EsgCopilotTurn
+from ..quality import service as quality
 
 router = APIRouter(prefix="/api/esg/copilot/v2", tags=["esg-copilot"])
 FLAG = "ff_copilot_v2"
@@ -63,11 +67,28 @@ def _safe(t: Tool, facts: Facts) -> Tool:
     return Tool(t.name, t.description, t.schema, run)
 
 
+async def _months(db: AsyncSession, ctx: EsgCtx) -> tuple[str, str]:
+    """Names of the latest closed month, and of the first month not closed that has blockers (else the first not closed)."""
+    ps = (await db.execute(select(M.EsgReportingPeriod).where(
+        M.EsgReportingPeriod.partition == ctx.partition, M.EsgReportingPeriod.periodMonth <= date.today().replace(day=1))
+        .order_by(M.EsgReportingPeriod.periodMonth))).scalars().all()
+    shut = [p.periodMonth for p in ps if p.status in (M.PERIOD_LOCKED, M.PERIOD_RESTATED)]
+    after = [p.periodMonth for p in ps if p.status in (M.PERIOD_OPEN, M.PERIOD_IN_REVIEW) and (not shut or p.periodMonth > shut[-1])]
+    issues = set((await db.execute(select(M.EsgDataQualityIssue.periodMonth).where(
+        M.EsgDataQualityIssue.partition == ctx.partition, M.EsgDataQualityIssue.status == M.DQ_OPEN,
+        M.EsgDataQualityIssue.severity == M.SEV_BLOCKER))).scalars())
+    issues |= set(await quality.open_blocks_by_month(db, ctx.partition))
+    held = next((m for m in after if m in issues), after[0] if after else shut[-1] if shut else date.today())
+    closed = shut[-1] if shut else held
+    return calendar.month_name[closed.month], calendar.month_name[held.month]
+
+
 async def _suggestions(db: AsyncSession, ctx: EsgCtx) -> list[str]:
-    """The shipped questions, with this company's fifth site in place of KTW-S05."""
+    """The shipped questions, about this company's fifth site, its latest closed month and the month held back now."""
     codes = sorted(s["code"] for pid, s in (await site_map(db, ctx.partition)).items() if ctx.can_see_site(pid))
     site = next((c for c in codes if c.endswith("-S05")), next((c for c in codes if "-S" in c), codes[0] if codes else "S05"))
-    qs = [q.replace("KTW-S05", site) for q in SUGGESTED]
+    closed, held = await _months(db, ctx)
+    qs = [q.format(site=site, closed=closed, open=held) for q in SUGGESTED]
     if ctx.has("ESG.ASSURE") and not ctx.has("ESG.READ"):
         qs = [q for q in qs if "supplier" not in q.lower() and "close" not in q.lower()]
     return qs

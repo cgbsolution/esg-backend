@@ -23,6 +23,10 @@ def c(ref: str | None) -> str:
     return f" [{ref}]" if ref else ""
 
 
+def many(k: int, one: str, more: str, ref: str | None) -> str:
+    return f"{n(k, 0)} {one if k == 1 else more}{c(ref)}"
+
+
 def _period(q: str) -> str | None:
     m = FY.search(q)
     if m:
@@ -93,19 +97,20 @@ async def _blocking_close(q: str, call) -> str:
         return out["error"]
     cl = out.get("close")
     if not cl:
-        return "Name a month, for example: What is blocking the April close?"
+        return "Name the month to look at, as in: What is blocking the close of the month now in review?"
     if cl["periodStatus"] in ("LOCKED", "RESTATED"):
         return f"{cl['month']} is already locked; nothing is blocking it."
-    lines = [f"{cl['month']} has {cl['openBlockers']}{c(cl['blockersCite'])} open blockers, and {n(cl['completenessPct'], 0)}%"
-             f"{c(cl['completenessCite'])} of its entries are approved."]
+    lines = [f"{cl['month']} has {many(cl['openBlockers'], 'open blocker', 'open blockers', cl['blockersCite'])}. "
+             f"Of its entries, {n(cl['completenessPct'], 0)}% are approved{c(cl['completenessCite'])}."]
     if cl["sites"]:
         lines.append("Sites still holding it up:\n" + "\n".join(
-            f"- {s['site']}: {s['blockers']}{c(s['cite'])} blockers, {s['openEntries']}{c(s['openCite'])} entries not yet approved"
+            f"- {s['site']}: {many(s['blockers'], 'blocker', 'blockers', s['cite'])}, "
+            f"{many(s['openEntries'], 'entry', 'entries', None)} not yet approved{c(s['openCite'])}"
             for s in cl["sites"][:8]))
     an = out.get("anomalies") or {}
     if an.get("items"):
         lines.append("Blocking flags on entries:\n" + "\n".join(
-            f"- {a['site']}, {a['metric']}: {a['explanation']}" + (f" (entered {n(a['observed'], 2)}{c(a['cite'])})" if a.get("cite") else "")
+            f"- {a['site']}, {a['metricName']}: {a['explanation']}" + (f" Entered: {n(a['observed'], 2)}{c(a['cite'])}." if a.get("cite") else "")
             for a in an["items"][:6]))
     lines.append("Clear them in the Review queue; the month can be locked once nothing blocks it and every entry is approved.")
     return "\n\n".join(lines)
